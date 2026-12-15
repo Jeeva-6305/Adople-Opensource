@@ -70,7 +70,7 @@ export default function App() {
 
   // Results view
   const [searchTerm, setSearchTerm] = useState('');
-  const [viewMode, setViewMode] = useState<'table' | 'json'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'json' | 'preview'>('table');
   const [resultPage, setResultPage] = useState(1);
   const pageSize = 10;
 
@@ -491,15 +491,34 @@ export default function App() {
                         />
                       </div>
                       <button
-                        onClick={() => setViewMode(viewMode === 'table' ? 'json' : 'table')}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-sm"
+                        onClick={() => setViewMode('table')}
+                        className={`px-3 py-1.5 rounded-lg border text-sm ${viewMode === 'table' ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-300 dark:border-slate-700'}`}
                       >
-                        {viewMode === 'table' ? 'JSON View' : 'Table View'}
+                        Table
+                      </button>
+                      <button
+                        onClick={() => setViewMode('json')}
+                        className={`px-3 py-1.5 rounded-lg border text-sm ${viewMode === 'json' ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-300 dark:border-slate-700'}`}
+                      >
+                        JSON
+                      </button>
+                      <button
+                        onClick={() => setViewMode('preview')}
+                        className={`px-3 py-1.5 rounded-lg border text-sm ${viewMode === 'preview' ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-300 dark:border-slate-700'}`}
+                      >
+                        Page Preview
                       </button>
                     </div>
                   </div>
 
-                  {viewMode === 'json' ? (
+                  {viewMode === 'preview' ? (
+                    <iframe
+                      title="Page Preview"
+                      srcDoc={selectedJob.page_html || '<p style="font-family:sans-serif;padding:16px;">No HTML preview available for this job. Run a new scrape to capture the page HTML.</p>'}
+                      sandbox=""
+                      className="w-full h-[600px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white"
+                    />
+                  ) : viewMode === 'json' ? (
                     <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 text-xs overflow-x-auto max-h-[500px]">
                       {JSON.stringify(paginatedResults, null, 2)}
                     </pre>

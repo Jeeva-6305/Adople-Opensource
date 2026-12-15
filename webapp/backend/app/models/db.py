@@ -27,10 +27,15 @@ def init_db() -> None:
                 records_count INTEGER DEFAULT 0,
                 error TEXT,
                 config_json TEXT,
-                results_json TEXT
+                results_json TEXT,
+                page_html TEXT DEFAULT ''
             )
             """
         )
+        try:
+            conn.execute("ALTER TABLE jobs ADD COLUMN page_html TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -77,15 +82,15 @@ def create_job(job_id: str, job_type: str, url: str, method: str, config: Dict[s
         conn.commit()
 
 
-def update_job_success(job_id: str, results: List[Dict[str, Any]]) -> None:
+def update_job_success(job_id: str, results: List[Dict[str, Any]], page_html: str = "") -> None:
     with get_conn() as conn:
         conn.execute(
             """
             UPDATE jobs
-            SET status = ?, completed_at = ?, records_count = ?, results_json = ?
+            SET status = ?, completed_at = ?, records_count = ?, results_json = ?, page_html = ?
             WHERE id = ?
             """,
-            ("completed", now_iso(), len(results), json.dumps(results), job_id),
+            ("completed", now_iso(), len(results), json.dumps(results), page_html[:500_000], job_id),
         )
         conn.commit()
 

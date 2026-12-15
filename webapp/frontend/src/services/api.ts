@@ -14,6 +14,7 @@ export interface JobSummary {
 export interface JobDetail extends JobSummary {
   config: Record<string, unknown>;
   results: Array<Record<string, unknown>>;
+  page_html?: string;
 }
 
 export interface StudioSettings {

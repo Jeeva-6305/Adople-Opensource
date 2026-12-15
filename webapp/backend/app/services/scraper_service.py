@@ -81,7 +81,8 @@ def run_scrape_job(job_id: str, req: ScrapeRequest) -> None:
             )
 
         if not cancel_ev.is_set():
-            db.update_job_success(job_id, records)
+            page_html = str(getattr(page, "html_content", "") or "")
+            db.update_job_success(job_id, records, page_html)
     except SSRFError as exc:
         db.update_job_failed(job_id, f"SSRF blocked: {exc}")
     except Exception as exc:
