@@ -1,0 +1,19 @@
+[project]
+name = "pipecat"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "dhaya-adople", email = "dhayanand@adople.org" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pipecat-ai[cartesia,daily,deepgram,openai]>=1.18.0",
+]
+
+[project.scripts]
+pipecat = "pipecat:main"
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
