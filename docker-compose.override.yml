@@ -1,0 +1,5 @@
+services:
+  worker:
+    environment:
+      - AP_CONTAINER_TYPE=WORKER
+      - AP_FRONTEND_URL=http://app:80
