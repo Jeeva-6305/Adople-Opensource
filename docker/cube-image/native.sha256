@@ -1,0 +1,5 @@
+# sha256 of Cube's Python-free native module, one line per architecture, keyed by the release tag of
+# the installed @cubejs-backend/native. The Dockerfile fails the build when the line is missing or the
+# download does not match. To add a Cube version, see "Bumping Cube" in README.md.
+60d7f09e903bddcd0222e98faf7b65bd45bae22e2f5e72b55dd879556f3977ec  v1.8.35/native-linux-x64-glibc-fallback.tar.gz
+28b0ad8c765d79e5746f196318f91e1257225cc25b514455082c9b2097c97a73  v1.8.35/native-linux-arm64-glibc-fallback.tar.gz

@@ -1,0 +1,19 @@
+type: object
+description: Jumps to another block or ending when the logic rule matches.
+required:
+  - id
+  - objective
+  - target
+properties:
+  id:
+    type: string
+    pattern: "^[0-9a-z]+$"
+  objective:
+    type: string
+    enum:
+      - jumpToBlock
+  target:
+    type: string
+    pattern: "^[0-9a-z]+$"
+    description: Target block id or ending id.
+additionalProperties: false

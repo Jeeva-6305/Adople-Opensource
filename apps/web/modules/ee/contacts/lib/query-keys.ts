@@ -1,0 +1,27 @@
+/** TanStack Query keys for the Contacts area's client-fetched data. */
+export const contactQueryKeys = {
+  all: ["contacts"] as const,
+  /** The workspace names the page and the directory scopes the read: both, or a relink reuses a page. */
+  contactList: (
+    workspaceId: string,
+    contactDirectoryId: string,
+    params: readonly (readonly [string, string])[] | null
+  ) => [...contactQueryKeys.all, "list", workspaceId, contactDirectoryId, params] as const,
+  /** A directory's attribute keys as one workspace sees them: the request names both. */
+  attributeKeyList: (
+    workspaceId: string,
+    contactDirectoryId: string,
+    params: readonly (readonly [string, string])[] | null
+  ) => [...contactQueryKeys.all, "attribute-keys", workspaceId, contactDirectoryId, params] as const,
+  segmentList: (
+    workspaceId: string,
+    contactDirectoryId: string,
+    params: readonly (readonly [string, string])[] | null
+  ) => [...contactQueryKeys.all, "segments", workspaceId, contactDirectoryId, params] as const,
+  /** The values an attribute has, for the segment editor's value picker. */
+  attributeKeyValues: (contactAttributeKeyId: string, workspaceId: string) =>
+    [...contactQueryKeys.all, "attribute-key-values", contactAttributeKeyId, workspaceId] as const,
+  /** The surveys a segment's survey-interaction filter can name, for the segment editor's picker. */
+  segmentFilterSurveys: (workspaceId: string, surveyIds: readonly string[] = []) =>
+    [...contactQueryKeys.all, "segment-filter-surveys", workspaceId, surveyIds] as const,
+};

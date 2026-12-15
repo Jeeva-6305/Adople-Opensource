@@ -1,0 +1,54 @@
+import { notFound } from "next/navigation";
+import { SettingsCard } from "@/app/(app)/workspaces/[workspaceId]/settings/components/SettingsCard";
+import { getPublicDomain } from "@/lib/getPublicUrl";
+import { getWorkspace } from "@/lib/workspace/service";
+import { getTranslate } from "@/lingodotdev/server";
+import { BrandKitsQueryClientProvider } from "@/modules/brand-kits/components/brand-kits-query-client-provider";
+import { canManageBrandKits } from "@/modules/brand-kits/lib/authorization";
+import { getWorkspaceDefaultBrandKit } from "@/modules/brand-kits/lib/service";
+import { PageContentWrapper } from "@/modules/ui/components/page-content-wrapper";
+import { PageHeader } from "@/modules/ui/components/page-header";
+import { getWorkspaceAuth } from "@/modules/workspaces/lib/utils";
+import { WorkspaceBrandKitCard } from "./components/workspace-brand-kit-card";
+
+export const WorkspaceLookSettingsPage = async (props: {
+  readonly params: Promise<{ workspaceId: string }>;
+}) => {
+  const params = await props.params;
+  const t = await getTranslate();
+
+  const { canManage, session, organization } = await getWorkspaceAuth(params.workspaceId);
+
+  const workspace = await getWorkspace(params.workspaceId);
+
+  if (!workspace) {
+    return notFound();
+  }
+
+  const [defaultBrandKit, canEditBrandKits] = await Promise.all([
+    getWorkspaceDefaultBrandKit(params.workspaceId),
+    canManageBrandKits({ type: "user", id: session.user.id }, organization.id),
+  ]);
+  const publicDomain = getPublicDomain();
+
+  return (
+    <PageContentWrapper>
+      <PageHeader pageTitle={t("common.appearance")} />
+      {/* ENG-7663: theme, logo and CSS are edited on the brand kit; this card picks the workspace's default. */}
+      <SettingsCard
+        title={t("workspace.look.brand_kit")}
+        className="max-w-7xl"
+        description={t("workspace.look.brand_kit_settings_description")}>
+        <BrandKitsQueryClientProvider>
+          <WorkspaceBrandKitCard
+            workspace={workspace}
+            defaultBrandKit={defaultBrandKit}
+            canManage={canManage}
+            canEditBrandKits={canEditBrandKits}
+            publicDomain={publicDomain}
+          />
+        </BrandKitsQueryClientProvider>
+      </SettingsCard>
+    </PageContentWrapper>
+  );
+};

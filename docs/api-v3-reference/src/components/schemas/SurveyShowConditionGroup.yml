@@ -1,0 +1,24 @@
+type: object
+description: >
+  A group of show conditions. `and` means every condition must hold; `or` means one is enough. A
+  group can hold one more group, no deeper. An empty group is stored as `null`.
+required:
+  - id
+  - connector
+  - conditions
+properties:
+  id:
+    type: string
+    description: "Unique within the survey's conditions; lowercase letters a–z and digits 0–9 only, no capitals, `_` or `-`. Optional: left out, the server generates one, on every write."
+  connector:
+    type: string
+    enum:
+      - and
+      - or
+  conditions:
+    type: array
+    items:
+      anyOf:
+        - $ref: ./SurveyShowCondition.yml
+        - $ref: ./SurveyShowConditionGroup.yml
+additionalProperties: false

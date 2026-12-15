@@ -1,0 +1,877 @@
+# Validation suite for the canonical Formbricks authorization schema.
+#
+# Run with `pnpm authzed:validate` (offline; uses `zed validate`, which shares
+# its parser and evaluator with SpiceDB — no running server required).
+#
+# Every scenario mirrors the CURRENT application behavior (technical migration,
+# no permission changes). Each section names the application rule it encodes;
+# a failing assertion means a schema change altered the effective permissions
+# of the current authorization system and must not ship unreviewed.
+#
+# Fixture graph:
+#   organization:acme
+#     owner   user:olivia         manager user:mark
+#     member  user:mia            (no team — must see no product data)
+#     billing user:bella          (billing surfaces only — AND on team:product, see below)
+#     member  user:tom, user:tina, user:uma   (the team users; every TeamUser row in the
+#                                              product has a matching Membership, so the
+#                                              fixture models that rather than team rows
+#                                              floating free of the organization)
+#     api_key_reader api_key:org_reader_key   (accessControl.read)
+#     api_key_writer api_key:org_writer_key   (accessControl.write)
+#     api_key_contact_directory_reader api_key:dir_reader_key   (contactDirectories.read)
+#     api_key_contact_directory_writer api_key:dir_writer_key   (contactDirectories.write)
+#   workspace:main, workspace:other            (both owned by acme)
+#   team:product   admin user:tom, contributor user:tina, contributor user:bella
+#                                                          -> readWrite on workspace:main
+#     bella is on this team deliberately. Without that row the scenario-2 billing assertions
+#     only prove the teamless case, and the schema could grant a billing member every workspace
+#     their teams reach while this suite stayed green — which is exactly what it used to do.
+#   team:analysts  contributor user:uma, contributor user:ghost
+#                                                          -> read      on workspace:main
+#     ghost holds a team row but NO membership in acme — the state legacy denies at
+#     `if (!orgMembership) return false;` before it reaches the team ladder. No application path
+#     creates it today (every TeamUser write is org-validated), so this is defence in depth: the
+#     schema states the invariant instead of inheriting it from the writers.
+#   api_key:ci_reader                                     -> read      on workspace:main
+#   api_key:ci_writer                                     -> write     on workspace:main
+#   api_key:ci_manager                                    -> manage    on workspace:main
+#   team:ops       contributor user:mo                    -> manage    on workspace:main
+#   survey:onboarding (workspace:main), survey:internal (workspace:other) — both workspace-visible,
+#     so each carries the day-one identity `#shared_workspace@<its workspace>`
+#   ENG-3282 private surveys, all in workspace:main:
+#     survey:draft     private, owner user:tina    (readWrite through team:product)
+#     survey:orphaned  private, no owner           (the author's account is gone)
+#     survey:stranded  private, owner user:mia     (holds no team, so no workspace read)
+#   survey:leaky (workspace:main) with a FORGED `#shared_workspace@workspace:foreign` edge, where
+#     workspace:foreign belongs to organization:globex (owner user:gary). Documents why the projector
+#     must derive that edge from `Survey.workspaceId` alone: the edge alone hands another tenant read.
+#   dashboard:insights (workspace:main)
+#   ADR-0025 Dashboard viewers of acme (`dashboard_viewer` relation):
+#     user:vera  contributor on team:analysts (read on workspace:main)
+#     user:vic   contributor on team:ops (manage on workspace:main): a Manage grant does not widen
+#                the role (the app never makes a viewer a team admin)
+#     user:val   on no team: reaches no dashboard at all
+#     user:vance admin of team:ops (manage on workspace:main): an admin row the app should never
+#                write for a viewer, so the schema refuses it team management itself (S8)
+#     user:viola contributor on team:globex_team, a team of organization:globex granted
+#                workspace:foreign, while viola is acme's viewer, not globex's: reaches nothing
+#   response:r1 (survey:onboarding), response:r2 (survey:draft)
+#   ADR-0068 brand kits:
+#     brand_kit:kit_all       acme, available in all workspaces (self-marker)
+#     brand_kit:kit_main      acme, available only in workspace:main
+#     brand_kit:kit_globex    globex, available in all workspaces
+#   ADR-0060 dashboard and page team limits, all in workspace:dac (acme). Every team below is
+#   granted `read` on workspace:dac except team:dac_stray:
+#     dashboard:dac_one, dashboard:dac_two, dashboard:dac_three
+#     team:dac_open  no dashboard limit           viewer user:vopen, viewer user:vboth
+#     team:dac_red   limited to dac_one            viewer user:vred, viewer user:vboth,
+#                                                  viewer user:vpair, member user:mdac,
+#                                                  billing user:bella
+#     team:dac_blue  limited to dac_two            viewer user:vblue, viewer user:vpair
+#     team:dac_stray limited to dac_three, NOT granted workspace:dac; viewer user:vstray. Its
+#                    `selected_by_team` edge is written anyway (the projector never writes one for a
+#                    team without the grant) to show the workspace intersection still refuses it.
+#     api_key:dac_reader  read on workspace:dac
+#     dashboard_page:dac_open_page   on dac_one, no team limit (`open_on`)
+#     dashboard_page:dac_red_page    on dac_one, limited to team:dac_red
+#     dashboard_page:dac_blue_page   on dac_one, limited to team:dac_blue
+#     dashboard_page:dac_two_page    on dac_two, no team limit
+
+schemaFile: schema.zed
+
+relationships: |-
+  organization:acme#owner@user:olivia
+  organization:acme#manager@user:mark
+  organization:acme#member@user:mia
+  organization:acme#billing@user:bella
+  organization:acme#member@user:tom
+  organization:acme#member@user:tina
+  organization:acme#member@user:uma
+  organization:acme#api_key_reader@api_key:org_reader_key
+  organization:acme#api_key_writer@api_key:org_writer_key
+  api_key:org_reader_key#organization@organization:acme
+  api_key:org_writer_key#organization@organization:acme
+  organization:acme#api_key_contact_directory_reader@api_key:dir_reader_key
+  organization:acme#api_key_contact_directory_writer@api_key:dir_writer_key
+  api_key:dir_reader_key#organization@organization:acme
+  api_key:dir_writer_key#organization@organization:acme
+  api_key:ci_reader#organization@organization:acme
+  api_key:ci_writer#organization@organization:acme
+  api_key:ci_manager#organization@organization:acme
+  workspace:main#organization@organization:acme
+  workspace:other#organization@organization:acme
+  team:product#organization@organization:acme
+  team:product#admin@user:tom
+  team:product#contributor@user:tina
+  team:product#contributor@user:bella
+  team:analysts#organization@organization:acme
+  team:analysts#contributor@user:uma
+  team:analysts#contributor@user:ghost
+  workspace:main#writer_team@team:product#member
+  workspace:main#reader_team@team:analysts#member
+  workspace:main#reader@api_key:ci_reader
+  workspace:main#writer@api_key:ci_writer
+  workspace:main#manager@api_key:ci_manager
+  feedback_directory:customer_feedback#organization@organization:acme
+  feedback_directory:customer_feedback#assignment@feedback_directory_assignment:fdwa_main
+  feedback_directory_assignment:fdwa_main#directory@feedback_directory:customer_feedback
+  feedback_directory_assignment:fdwa_main#workspace@workspace:main
+  organization:acme#member@user:mo
+  team:ops#organization@organization:acme
+  team:ops#contributor@user:mo
+  workspace:main#manager_team@team:ops#member
+  survey:onboarding#workspace@workspace:main
+  survey:onboarding#shared_workspace@workspace:main
+  survey:internal#workspace@workspace:other
+  survey:internal#shared_workspace@workspace:other
+  survey:draft#workspace@workspace:main
+  survey:draft#owner@user:tina
+  survey:draft#private_owner@user:tina
+  survey:orphaned#workspace@workspace:main
+  survey:stranded#workspace@workspace:main
+  survey:stranded#owner@user:mia
+  survey:stranded#private_owner@user:mia
+  organization:globex#owner@user:gary
+  workspace:foreign#organization@organization:globex
+  survey:leaky#workspace@workspace:main
+  survey:leaky#shared_workspace@workspace:foreign
+  dashboard:insights#workspace@workspace:main
+  response:r1#survey@survey:onboarding
+  response:r2#survey@survey:draft
+  organization:acme#dashboard_viewer@user:vera
+  organization:acme#dashboard_viewer@user:vic
+  organization:acme#dashboard_viewer@user:val
+  organization:acme#dashboard_viewer@user:viola
+  organization:acme#dashboard_viewer@user:vance
+  team:ops#admin@user:vance
+  team:analysts#contributor@user:vera
+  team:ops#contributor@user:vic
+  team:globex_team#organization@organization:globex
+  team:globex_team#contributor@user:viola
+  workspace:foreign#reader_team@team:globex_team#member
+  organization:acme#mcp_grant@mcp_grant:acme_org
+  workspace:other#mcp_grant@mcp_grant:other_only
+  workspace:dac#organization@organization:acme
+  organization:acme#dashboard_viewer@user:vopen
+  organization:acme#dashboard_viewer@user:vboth
+  organization:acme#dashboard_viewer@user:vred
+  organization:acme#dashboard_viewer@user:vblue
+  organization:acme#dashboard_viewer@user:vpair
+  organization:acme#dashboard_viewer@user:vstray
+  organization:acme#member@user:mdac
+  team:dac_open#organization@organization:acme
+  team:dac_open#contributor@user:vopen
+  team:dac_open#contributor@user:vboth
+  team:dac_red#organization@organization:acme
+  team:dac_red#contributor@user:vred
+  team:dac_red#contributor@user:vboth
+  team:dac_red#contributor@user:vpair
+  team:dac_red#contributor@user:mdac
+  team:dac_red#contributor@user:bella
+  team:dac_red#dashboard_limited@team:dac_red
+  team:dac_blue#organization@organization:acme
+  team:dac_blue#contributor@user:vblue
+  team:dac_blue#contributor@user:vpair
+  team:dac_blue#dashboard_limited@team:dac_blue
+  team:dac_stray#organization@organization:acme
+  team:dac_stray#contributor@user:vstray
+  team:dac_stray#dashboard_limited@team:dac_stray
+  workspace:dac#reader_team@team:dac_open#member
+  workspace:dac#reader_team@team:dac_red#member
+  workspace:dac#reader_team@team:dac_blue#member
+  workspace:dac#reader@api_key:dac_reader
+  api_key:dac_reader#organization@organization:acme
+  dashboard:dac_one#workspace@workspace:dac
+  dashboard:dac_one#selected_by_team@team:dac_red
+  dashboard:dac_two#workspace@workspace:dac
+  dashboard:dac_two#selected_by_team@team:dac_blue
+  dashboard:dac_three#workspace@workspace:dac
+  dashboard:dac_three#selected_by_team@team:dac_stray
+  dashboard_page:dac_open_page#dashboard@dashboard:dac_one
+  dashboard_page:dac_open_page#open_on@dashboard:dac_one
+  dashboard_page:dac_red_page#dashboard@dashboard:dac_one
+  dashboard_page:dac_red_page#limited_team@team:dac_red
+  dashboard_page:dac_blue_page#dashboard@dashboard:dac_one
+  dashboard_page:dac_blue_page#limited_team@team:dac_blue
+  dashboard_page:dac_two_page#dashboard@dashboard:dac_two
+  dashboard_page:dac_two_page#open_on@dashboard:dac_two
+  brand_kit:kit_all#organization@organization:acme
+  brand_kit:kit_all#all_workspaces@brand_kit:kit_all
+  brand_kit:kit_main#organization@organization:acme
+  brand_kit:kit_main#workspace@workspace:main
+  brand_kit:kit_globex#organization@organization:globex
+  brand_kit:kit_globex#all_workspaces@brand_kit:kit_globex
+
+assertions:
+  assertTrue:
+    # ------------------------------------------------------------------
+    # ADR-0068 — brand kits. Owners and managers manage every kit of their
+    # organization. A kit available in all workspaces is available through its
+    # organization (every workspace of it, later ones included); a kit limited
+    # to selected workspaces only in those. Using a kit in a workspace is this
+    # plus `workspace#write`, asked beside it.
+    # ------------------------------------------------------------------
+    - brand_kit:kit_all#manage@user:olivia
+    - brand_kit:kit_all#manage@user:mark
+    - brand_kit:kit_main#manage@user:olivia
+    - brand_kit:kit_main#manage@user:mark
+    - brand_kit:kit_all#available_in@organization:acme
+    - brand_kit:kit_main#available_in@workspace:main
+    - brand_kit:kit_globex#available_in@organization:globex
+    - brand_kit:kit_all#mcp_reach@mcp_grant:acme_org
+    - brand_kit:kit_main#mcp_reach@mcp_grant:acme_org
+    # ------------------------------------------------------------------
+    # ENG-7153 / ADR-0042 — an MCP grant's organization & workspace access.
+    # mcp_grant:acme_org selects organization:acme (Only selected organizations),
+    # so it reaches every workspace of acme, later ones included, and every
+    # resource below them. mcp_grant:other_only selects workspace:other alone
+    # (Only selected workspaces). A grant with All access has no relationships
+    # and is never checked.
+    # ------------------------------------------------------------------
+    - organization:acme#mcp_reach@mcp_grant:acme_org
+    - workspace:main#mcp_reach@mcp_grant:acme_org
+    - workspace:other#mcp_reach@mcp_grant:acme_org
+    - survey:onboarding#mcp_reach@mcp_grant:acme_org
+    - response:r1#mcp_reach@mcp_grant:acme_org
+    - dashboard:insights#mcp_reach@mcp_grant:acme_org
+    - team:product#mcp_reach@mcp_grant:acme_org
+    - api_key:ci_reader#mcp_reach@mcp_grant:acme_org
+    - feedback_directory:customer_feedback#mcp_reach@mcp_grant:acme_org
+    - feedback_directory_assignment:fdwa_main#mcp_reach@mcp_grant:acme_org
+    - workspace:other#mcp_reach@mcp_grant:other_only
+    - survey:internal#mcp_reach@mcp_grant:other_only
+    # Released 6.0 checks retain their workspace semantics during overlap.
+    - survey:draft#read@user:uma
+    - survey:draft#read@api_key:ci_reader
+    - response:r2#read@user:uma
+    # ------------------------------------------------------------------
+    # Scenario 1 — Owner and manager broad access.
+    # Org owners and managers have full product access to every workspace
+    # (organization.manage), and both manage
+    # members, billing, and API keys. Only the owner may update/delete the
+    # organization itself (verifyUserRoleAccess).
+    # ------------------------------------------------------------------
+    - organization:acme#write@user:olivia
+    - organization:acme#manage@user:olivia
+    - organization:acme#manage@user:mark
+    - organization:acme#manage_access@user:olivia
+    - organization:acme#manage_access@user:mark
+    - organization:acme#manage_api_keys@user:mark
+    - organization:acme#manage_api_keys@user:olivia
+    - organization:acme#manage_billing@user:mark
+    # ENG-2409: read_access is the "holds a product-eligible membership role" permission, and it
+    # now gates five organization settings pages. Its owner/manager arms were never asserted —
+    # only the member arm below was — so the permission could have narrowed without a red suite.
+    - organization:acme#read_access@user:olivia
+    - organization:acme#read_access@user:mark
+    - workspace:main#manage@user:olivia
+    - workspace:main#manage@user:mark
+    - workspace:other#read@user:olivia
+    - workspace:other#manage@user:mark
+    - survey:onboarding#manage_v2@user:olivia
+    - survey:onboarding#delete_v2@user:olivia
+    - survey:onboarding#response_read_v2@user:mark
+    - survey:onboarding#response_export_v2@user:mark
+    - response:r1#write_v2@user:olivia
+    - response:r1#manage_v2@user:mark
+    - response:r1#export_v2@user:olivia
+    - dashboard:insights#read@user:mark
+    - dashboard:insights#write@user:mark
+    - api_key:org_reader_key#manage@user:olivia
+    - api_key:org_reader_key#manage@user:mark
+    - feedback_directory:customer_feedback#manage@user:olivia
+    - feedback_directory:customer_feedback#manage@user:mark
+    - feedback_directory:customer_feedback#write@user:tina
+    - feedback_directory:customer_feedback#read@user:uma
+    - feedback_directory:customer_feedback#read@api_key:ci_reader
+    - feedback_directory_assignment:fdwa_main#write@user:tina
+    - feedback_directory_assignment:fdwa_main#read@api_key:ci_reader
+    # Members keep organization visibility (they belong to it) …
+    - organization:acme#read@user:mia
+    - organization:acme#read_access@user:mia
+    - team:product#read@user:mia
+
+    # ------------------------------------------------------------------
+    # Scenario 2 — Billing role blocked from product data.
+    # The billing role reaches billing surfaces only; every product gate
+    # (`workspace.read`) excludes it.
+    # ------------------------------------------------------------------
+    - organization:acme#read@user:bella
+    - organization:acme#manage_billing@user:bella
+
+    # ------------------------------------------------------------------
+    # Scenario 3 — Team-based workspace access.
+    # Teams are the only path from a plain member to a workspace.
+    # WorkspaceTeam readWrite grants create/edit (and read); manage-level
+    # operations stay out of reach. Team admins manage the team itself.
+    # ------------------------------------------------------------------
+    - workspace:main#write@user:tina
+    - workspace:main#read@user:tina
+    - survey:onboarding#read_v2@user:tina
+    - survey:onboarding#write_v2@user:tina
+    - survey:onboarding#delete_v2@user:tina
+    - survey:onboarding#publish_v2@user:tina
+    - survey:onboarding#response_read_v2@user:tina
+    - survey:onboarding#response_export_v2@user:tina
+    - response:r1#write_v2@user:tina
+    - dashboard:insights#read@user:tina
+    - dashboard:insights#write@user:tina
+    - team:product#manage@user:tom
+    - team:product#member@user:tom
+    - team:product#read@user:tina
+
+    # ------------------------------------------------------------------
+    # Scenario 4 — Externally scoped (agency-style) read-only access.
+    # An external user is confined to one workspace through a read-level
+    # team. Today access is scoped per workspace, not per survey; export
+    # equals read (getResponsesDownloadUrlAction uses the read gate).
+    # ------------------------------------------------------------------
+    - workspace:main#read@user:uma
+    - survey:onboarding#read_v2@user:uma
+    - survey:onboarding#response_read_v2@user:uma
+    - survey:onboarding#response_export_v2@user:uma
+    - response:r1#read_v2@user:uma
+    - response:r1#export_v2@user:uma
+
+    # ------------------------------------------------------------------
+    # Scenario 5 — Dashboard read derives from workspace read.
+    # Dashboards carry no ACL of their own; whoever can read the
+    # workspace can read its dashboards (checkWorkspaceAccess).
+    # ------------------------------------------------------------------
+    - dashboard:insights#read@user:uma
+    - dashboard:insights#read@user:olivia
+    - dashboard:insights#read@api_key:ci_reader
+
+    # ------------------------------------------------------------------
+    # Scenario 8 (ADR-0025) — a Dashboard viewer reads the dashboards of
+    # the workspaces its teams are granted, at any grant level, and the
+    # dataset data behind them through the dashboard-bound permission.
+    # Everyone who reads the workspace keeps reading its dashboards.
+    # ------------------------------------------------------------------
+    - workspace:main#dashboard_read@user:vera
+    - workspace:main#dashboard_read@user:vic
+    - dashboard:insights#read@user:vera
+    - dashboard:insights#read@user:vic
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:vera
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:vic
+    - team:analysts#dashboard_member@user:vera
+    # A viewer admin row still carries the team's dashboard reads, nothing more (S8).
+    - workspace:main#dashboard_read@user:vance
+    - team:ops#dashboard_member@user:vance
+    - workspace:main#dashboard_read@user:uma
+    - workspace:main#dashboard_read@user:tina
+    - workspace:main#dashboard_read@user:olivia
+    - workspace:other#dashboard_read@user:mark
+    - workspace:main#dashboard_read@api_key:ci_reader
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:uma
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:olivia
+    - feedback_directory_assignment:fdwa_main#dashboard_read@api_key:ci_reader
+
+    # ------------------------------------------------------------------
+    # Scenario 6 — API key as scoped principal.
+    # A workspace-scoped key acts only inside its granted workspace at its
+    # granted level (read -> GET). Organization-level accessControl rights
+    # govern org access-control endpoints and grant no product access.
+    # ------------------------------------------------------------------
+    - workspace:main#read@api_key:ci_reader
+    - survey:onboarding#read_v2@api_key:ci_reader
+    - survey:onboarding#response_read_v2@api_key:ci_reader
+    - survey:onboarding#response_export_v2@api_key:ci_reader
+    - organization:acme#read@api_key:org_reader_key
+    - organization:acme#read@api_key:org_writer_key
+    - organization:acme#read_access@api_key:org_reader_key
+    - organization:acme#read_access@api_key:org_writer_key
+    - organization:acme#manage_access@api_key:org_writer_key
+    - team:product#read@api_key:org_reader_key
+    - team:product#read@api_key:org_writer_key
+    - team:product#manage@api_key:org_writer_key
+    - team:product#delete@api_key:org_writer_key
+    # ADR 0096: Contact directories access reads (read or write) and manages (write) the
+    # organization's contact directories, as owners and managers do.
+    - organization:acme#read_contact_directories@user:olivia
+    - organization:acme#read_contact_directories@user:mark
+    - organization:acme#read_contact_directories@api_key:dir_reader_key
+    - organization:acme#read_contact_directories@api_key:dir_writer_key
+    - organization:acme#manage_contact_directories@user:olivia
+    - organization:acme#manage_contact_directories@user:mark
+    - organization:acme#manage_contact_directories@api_key:dir_writer_key
+    - workspace:main#write@api_key:ci_writer
+    - survey:onboarding#write_v2@api_key:ci_writer
+    - survey:onboarding#delete_v2@api_key:ci_writer
+    - dashboard:insights#write@api_key:ci_writer
+    - response:r1#write_v2@api_key:ci_writer
+    - workspace:main#manage@api_key:ci_manager
+    - survey:onboarding#manage_v2@api_key:ci_manager
+    - survey:onboarding#delete_v2@api_key:ci_manager
+    - dashboard:insights#write@api_key:ci_manager
+    - response:r1#manage_v2@api_key:ci_manager
+
+    # Scenario 7 (ENG-3282) — a private survey is reachable by its owner, along the owner's own
+    # workspace ladder, and by organization owners and managers.
+    - survey:draft#read_v2@user:tina
+    - survey:draft#write_v2@user:tina
+    - survey:draft#delete_v2@user:tina
+    - survey:draft#publish_v2@user:tina
+    - survey:draft#response_read_v2@user:tina
+    - survey:draft#response_export_v2@user:tina
+    - survey:draft#change_visibility@user:tina
+    - response:r2#read_v2@user:tina
+    - survey:draft#read_v2@user:olivia
+    - survey:draft#manage_v2@user:mark
+    - survey:draft#change_visibility@user:mark
+    - response:r2#export_v2@user:mark
+    # An ownerless private survey stays recoverable by an administrator (Decision log #3).
+    - survey:orphaned#read_v2@user:mark
+    - survey:orphaned#change_visibility@user:olivia
+    # Administrators may change a workspace-visible survey's visibility too.
+    - survey:onboarding#change_visibility@user:mark
+    # The hazard the survey audit exists to catch: a forged `shared_workspace` edge naming another
+    # organization's workspace grants that organization's members read on this survey.
+    - survey:leaky#read_v2@user:gary
+
+    # ------------------------------------------------------------------
+    # Scenario 9 (ADR-0060) — team dashboard limits and page team limits.
+    # Owners, managers, members and API keys with workspace read reach every
+    # dashboard and page: limits bind Dashboard Viewers only.
+    # ------------------------------------------------------------------
+    - dashboard:dac_one#read@user:olivia
+    - dashboard:dac_three#read@user:mark
+    - dashboard:dac_three#read@user:mdac
+    - dashboard_page:dac_red_page#read@user:olivia
+    - dashboard_page:dac_blue_page#read@user:mark
+    - dashboard_page:dac_blue_page#read@user:mdac
+    - dashboard:dac_three#read@api_key:dac_reader
+    - dashboard_page:dac_blue_page#read@api_key:dac_reader
+    - dashboard_page:dac_two_page#read@api_key:dac_reader
+    # Only Owners and Managers change who can open a dashboard's pages.
+    - dashboard:dac_one#manage_access@user:olivia
+    - dashboard:dac_one#manage_access@user:mark
+    # A viewer of a granted team without a dashboard limit reads every dashboard of the workspace.
+    - dashboard:dac_one#read@user:vopen
+    - dashboard:dac_two#read@user:vopen
+    - dashboard:dac_three#read@user:vopen
+    - team:dac_open#unlimited_dashboard_member@user:vopen
+    - workspace:dac#unlimited_dashboard_read@user:vopen
+    # A viewer of a limited team reads only the dashboards it selected.
+    - dashboard:dac_one#read@user:vred
+    - dashboard:dac_two#read@user:vblue
+    # Union across teams: one limited and one unlimited team reach everything.
+    - dashboard:dac_one#read@user:vboth
+    - dashboard:dac_two#read@user:vboth
+    - dashboard:dac_three#read@user:vboth
+    # Union across two limited teams: both selections, nothing more.
+    - dashboard:dac_one#read@user:vpair
+    - dashboard:dac_two#read@user:vpair
+    # A page without a team limit is open to everyone who reads its dashboard.
+    - dashboard_page:dac_open_page#read@user:vred
+    - dashboard_page:dac_open_page#read@user:vopen
+    - dashboard_page:dac_two_page#read@user:vblue
+    # A limited page: its teams' viewers who can read the dashboard, through any team.
+    - dashboard_page:dac_red_page#read@user:vred
+    - dashboard_page:dac_red_page#read@user:vboth
+    - dashboard_page:dac_blue_page#read@user:vpair
+
+  assertFalse:
+    # ------------------------------------------------------------------
+    # ADR-0068 — brand kits. Workspace Manage access, team admins, members and
+    # billing never manage a kit. A kit limited to workspace:main is not
+    # available in workspace:other, nor organization-wide; a kit available in all
+    # workspaces is not reached through a single workspace subject, and another
+    # organization's kit is never available in acme.
+    # ------------------------------------------------------------------
+    - brand_kit:kit_all#manage@user:mo
+    - brand_kit:kit_all#manage@user:tom
+    - brand_kit:kit_all#manage@user:tina
+    - brand_kit:kit_all#manage@user:mia
+    - brand_kit:kit_all#manage@user:bella
+    - brand_kit:kit_globex#manage@user:olivia
+    - brand_kit:kit_all#manage@user:gary
+    - brand_kit:kit_main#available_in@workspace:other
+    - brand_kit:kit_main#available_in@organization:acme
+    - brand_kit:kit_all#available_in@workspace:main
+    - brand_kit:kit_globex#available_in@organization:acme
+    - brand_kit:kit_all#available_in@organization:globex
+    - brand_kit:kit_main#mcp_reach@mcp_grant:other_only
+    # ENG-7674 / ADR-0068: the graph has no organization -> workspace edge, so a workspace
+    # grant doesn't reach an all-workspaces kit here. Brand kit reads under such a grant
+    # add it in the app (resolveBrandKitMcpReach); kit writes stay organization-only.
+    - brand_kit:kit_all#mcp_reach@mcp_grant:other_only
+    # ENG-7153 / ADR-0042: a grant reaches nothing outside what it selects. Another
+    # organization's workspace is out of an organization grant; a workspace grant
+    # reaches neither its sibling workspaces nor the organization itself, so no
+    # organization-level resource (team, API key, feedback dataset) either.
+    - workspace:foreign#mcp_reach@mcp_grant:acme_org
+    - organization:globex#mcp_reach@mcp_grant:acme_org
+    - organization:acme#mcp_reach@mcp_grant:other_only
+    - workspace:main#mcp_reach@mcp_grant:other_only
+    - survey:onboarding#mcp_reach@mcp_grant:other_only
+    - response:r1#mcp_reach@mcp_grant:other_only
+    - dashboard:insights#mcp_reach@mcp_grant:other_only
+    - team:product#mcp_reach@mcp_grant:other_only
+    - feedback_directory:customer_feedback#mcp_reach@mcp_grant:other_only
+    - feedback_directory_assignment:fdwa_main#mcp_reach@mcp_grant:other_only
+    # Scenario 7 (ENG-3282) — nobody else reaches a private survey, and change_visibility is never
+    # workspace write, team-level manage, or an API key.
+    - survey:draft#read_v2@user:uma
+    - survey:draft#read_v2@user:tom
+    - survey:draft#read_v2@user:mo
+    - survey:draft#read_v2@user:bella
+    - survey:draft#read_v2@user:mia
+    - survey:draft#read_v2@api_key:ci_reader
+    - survey:draft#read_v2@api_key:ci_manager
+    - survey:draft#response_read_v2@api_key:ci_manager
+    - response:r2#read_v2@user:uma
+    - response:r2#export_v2@api_key:ci_manager
+    # The owner's own ladder still applies: readWrite does not become manage by owning a survey.
+    - survey:draft#manage_v2@user:tina
+    - survey:draft#change_visibility@user:uma
+    - survey:draft#change_visibility@api_key:ci_manager
+    - survey:orphaned#read_v2@user:tina
+    - survey:orphaned#read_v2@user:mo
+    - survey:orphaned#change_visibility@user:mo
+    # An owner who no longer holds workspace read loses the survey and the control (Decision 2).
+    - survey:stranded#read_v2@user:mia
+    - survey:stranded#change_visibility@user:mia
+    # R-10: workspace write and team-level manage never change visibility, even on a visible survey.
+    - survey:onboarding#change_visibility@user:tina
+    - survey:onboarding#change_visibility@user:mo
+    - survey:onboarding#change_visibility@api_key:ci_manager
+    - survey:leaky#change_visibility@user:gary
+
+    # Scenario 1 — managers must not update/delete the organization itself;
+    # a teamless member has organization visibility but zero product access.
+    - organization:acme#write@user:mark
+    - organization:acme#write@user:mia
+    - organization:acme#manage@user:mia
+    - organization:acme#manage_access@user:mia
+    - organization:acme#manage_api_keys@user:mia
+    # ENG-2409: the enterprise settings page maps `isMember -> notFound` onto `manage_billing`, and
+    # that mapping is only correct because a plain member does not hold it. `manage_billing` had no
+    # assertFalse anywhere — both mentions were assertTrue — so adding `+ member` to it in the schema
+    # would have kept this suite green while opening the billing surface to every member. Same shape
+    # as the read_access gap closed above.
+    - organization:acme#manage_billing@user:mia
+    - workspace:main#read@user:mia
+    - survey:onboarding#read_v2@user:mia
+    - dashboard:insights#read@user:mia
+    - api_key:org_reader_key#manage@user:mia
+    - feedback_directory:customer_feedback#read@user:mia
+    - feedback_directory:customer_feedback#read@user:bella
+    - feedback_directory:customer_feedback#manage@user:tina
+    - feedback_directory_assignment:fdwa_main#manage@user:tina
+    - feedback_directory_assignment:fdwa_main#write@user:uma
+    - feedback_directory_assignment:fdwa_main#read@api_key:org_writer_key
+
+    # Scenario 2 — billing is excluded from every product surface and from
+    # member/API-key management.
+    #
+    # bella holds a `team:product` contributor row, so these prove the exclusion survives team
+    # membership rather than only holding for a billing user who happens to be on no team. The
+    # first assertion pins the mechanism (`team#member` intersects the organization's non-billing
+    # membership); the rest are the product surfaces that would open if it regressed.
+    - team:product#member@user:bella
+    - organization:acme#manage@user:bella
+    - organization:acme#write@user:bella
+    - organization:acme#manage_access@user:bella
+    - organization:acme#manage_api_keys@user:bella
+    # ENG-2409: the load-bearing one. `read_access` is the only permission whose expansion is
+    # "holds a product-eligible membership role", which is what makes it the central expression of
+    # "not the billing role" — and it is what five organization settings pages now gate on. Until
+    # this line existed the suite had NO assertFalse for read_access at all, so adding `billing` to
+    # it in the schema kept every assertion green. Exactly the shape of the ENG-2340 gap: a
+    # guarantee written in prose and asserted nowhere.
+    - organization:acme#read_access@user:bella
+    - workspace:main#read@user:bella
+    - survey:onboarding#read_v2@user:bella
+    - survey:onboarding#response_read_v2@user:bella
+    - response:r1#read_v2@user:bella
+    - response:r1#write_v2@user:bella
+    - response:r1#manage_v2@user:bella
+    - response:r1#export_v2@user:bella
+    - dashboard:insights#read@user:bella
+    - dashboard:insights#write@user:bella
+
+    # A team row without a membership in the team's organization grants nothing, mirroring
+    # legacy's `if (!orgMembership) return false;` ahead of the team ladder.
+    - team:analysts#member@user:ghost
+    - workspace:main#read@user:ghost
+    - survey:onboarding#read_v2@user:ghost
+    - response:r1#export_v2@user:ghost
+
+    # Scenario 3 — readWrite teams stop below manage; team scope does not
+    # leak into other workspaces; contributors do not manage the team.
+    - workspace:main#manage@user:tina
+    - workspace:main#share@user:tina
+    - workspace:other#read@user:tina
+    - survey:internal#read_v2@user:tina
+    - response:r1#manage_v2@user:tina
+    - team:product#manage@user:tina
+    - team:product#delete@user:tom
+
+    # Scenario 4 — read-level access is view-only and stays inside the
+    # granted workspace.
+    - workspace:main#write@user:uma
+    - survey:onboarding#write_v2@user:uma
+    - survey:onboarding#delete_v2@user:uma
+    - survey:onboarding#publish_v2@user:uma
+    - survey:onboarding#manage_v2@user:uma
+    - response:r1#write_v2@user:uma
+    - response:r1#manage_v2@user:uma
+    - dashboard:insights#write@user:uma
+    - workspace:other#read@user:uma
+    - survey:internal#read_v2@user:uma
+    - team:product#member@user:uma
+
+    # Scenario 5 — no workspace read, no dashboard read (covered for bella
+    # and mia above; org-only API keys likewise see no dashboards).
+    - dashboard:insights#read@api_key:org_writer_key
+
+    # Scenario 6 — workspace keys must not exceed their level or workspace;
+    # organization-only keys have no product access; accessControl.read
+    # does not include accessControl.write.
+    - workspace:main#write@api_key:ci_reader
+    - workspace:main#manage@api_key:ci_reader
+    - workspace:main#share@api_key:ci_reader
+    - survey:onboarding#delete_v2@api_key:ci_reader
+    - dashboard:insights#write@api_key:ci_reader
+    - response:r1#write_v2@api_key:ci_reader
+    - response:r1#manage_v2@api_key:ci_reader
+    - workspace:main#manage@api_key:ci_writer
+    - survey:onboarding#manage_v2@api_key:ci_writer
+    - response:r1#manage_v2@api_key:ci_writer
+    - workspace:other#read@api_key:ci_reader
+    - survey:internal#read_v2@api_key:ci_reader
+    - workspace:main#read@api_key:org_writer_key
+    - workspace:main#read@api_key:org_reader_key
+    - survey:onboarding#read_v2@api_key:org_writer_key
+    - organization:acme#manage_access@api_key:org_reader_key
+    - team:product#manage@api_key:org_reader_key
+    - team:product#delete@api_key:org_reader_key
+    - organization:acme#manage_api_keys@api_key:org_writer_key
+    # ENG-2409: a workspace-scoped key holds no organization-level access-control right. Asserted
+    # because `read_access` gained org-page gates and its api_key arm is granted by the
+    # `api_key_reader`/`api_key_writer` relations on the organization, which ci_reader lacks.
+    - organization:acme#read_access@api_key:ci_reader
+    # ADR 0096: the two organization permissions stay apart, and neither reaches contents. Contact
+    # directories access gives no access control, no workspace and no survey; access control and
+    # workspace keys give no contact directory; reading never manages.
+    - organization:acme#manage_contact_directories@api_key:dir_reader_key
+    - organization:acme#read_contact_directories@api_key:org_reader_key
+    - organization:acme#read_contact_directories@api_key:org_writer_key
+    - organization:acme#read_contact_directories@api_key:ci_manager
+    - organization:acme#read_access@api_key:dir_writer_key
+    - organization:acme#manage_access@api_key:dir_writer_key
+    - workspace:main#read@api_key:dir_writer_key
+    - survey:onboarding#read_v2@api_key:dir_writer_key
+    - organization:acme#read_contact_directories@user:mia
+    - organization:acme#read_contact_directories@user:tina
+    - organization:acme#read_contact_directories@user:bella
+    - organization:acme#read_contact_directories@user:vera
+    - organization:acme#manage_contact_directories@user:mia
+
+    # Scenario 8 (ADR-0025) — a Dashboard viewer holds nothing but dashboard
+    # reads: no organization, team, workspace, survey, response, Feedback
+    # Dataset or dashboard write permission, whatever its team's grant level.
+    - organization:acme#read@user:vera
+    - organization:acme#read_access@user:vera
+    - organization:acme#write@user:vera
+    - organization:acme#manage@user:vera
+    - organization:acme#manage_billing@user:vera
+    - organization:acme#manage_access@user:vera
+    - organization:acme#manage_api_keys@user:vera
+    - organization:acme#product_member@user:vera
+    - team:analysts#member@user:vera
+    - team:analysts#read@user:vera
+    - team:analysts#manage@user:vera
+    - team:ops#member@user:vic
+    - team:ops#read@user:vic
+    # S8: team management needs a product membership; a viewer (or billing) admin row grants none.
+    - team:ops#manage@user:vance
+    - team:ops#member@user:vance
+    - workspace:main#read@user:vance
+    - workspace:main#manage@user:vance
+    - workspace:main#read@user:vera
+    - workspace:main#write@user:vera
+    - workspace:main#manage@user:vera
+    - workspace:main#share@user:vera
+    - workspace:main#administer@user:vera
+    - workspace:main#read@user:vic
+    - workspace:main#write@user:vic
+    - workspace:main#manage@user:vic
+    - workspace:main#share@user:vic
+    - workspace:other#dashboard_read@user:vera
+    - survey:onboarding#read@user:vera
+    - survey:onboarding#read_v2@user:vera
+    - survey:onboarding#response_read@user:vera
+    - survey:onboarding#response_read_v2@user:vera
+    - survey:onboarding#response_export@user:vera
+    - survey:onboarding#response_export_v2@user:vera
+    - survey:onboarding#read_v2@user:vic
+    - survey:onboarding#response_read_v2@user:vic
+    - survey:onboarding#write_v2@user:vic
+    - survey:draft#read_v2@user:vera
+    - response:r1#read@user:vera
+    - response:r1#read_v2@user:vera
+    - response:r1#export_v2@user:vera
+    - response:r1#read_v2@user:vic
+    - dashboard:insights#write@user:vera
+    - dashboard:insights#write@user:vic
+    - feedback_directory:customer_feedback#read@user:vera
+    - feedback_directory:customer_feedback#write@user:vic
+    - feedback_directory:customer_feedback#manage@user:vic
+    - feedback_directory_assignment:fdwa_main#read@user:vera
+    - feedback_directory_assignment:fdwa_main#read@user:vic
+    - feedback_directory_assignment:fdwa_main#write@user:vic
+    - feedback_directory_assignment:fdwa_main#manage@user:vic
+    # A viewer on no team, and a viewer of another organization on a team of globex, reach nothing.
+    - workspace:main#dashboard_read@user:val
+    - dashboard:insights#read@user:val
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:val
+    - workspace:foreign#dashboard_read@user:viola
+    - workspace:foreign#read@user:viola
+    # Billing on a granted team still reaches no dashboard: dashboard_member excludes billing.
+    - workspace:main#dashboard_read@user:bella
+    - dashboard:insights#read@user:bella
+    - feedback_directory_assignment:fdwa_main#dashboard_read@user:bella
+    - team:product#dashboard_member@user:bella
+    # A team row without a membership (ghost) still reaches nothing.
+    - workspace:main#dashboard_read@user:ghost
+    # Organization-only keys and a key on another workspace see no dashboard data.
+    - workspace:main#dashboard_read@api_key:org_writer_key
+    - feedback_directory_assignment:fdwa_main#dashboard_read@api_key:org_reader_key
+    # ADR-0060 — team dashboard limits and page team limits (scenario 9).
+    # A limited team's viewers reach no dashboard it did not select.
+    - dashboard:dac_two#read@user:vred
+    - dashboard:dac_three#read@user:vred
+    - dashboard:dac_one#read@user:vblue
+    - dashboard:dac_three#read@user:vpair
+    - team:dac_red#unlimited_dashboard_member@user:vred
+    - workspace:dac#unlimited_dashboard_read@user:vpair
+    # A selection by a team without the workspace grant gives nothing, even with the edge written.
+    - dashboard:dac_three#read@user:vstray
+    - workspace:dac#dashboard_read@user:vstray
+    # A page limit narrows within the dashboard and never grants it: blue's viewer is in the page's
+    # team but cannot read dac_one, and the unlimited team's viewer is in neither page team.
+    - dashboard_page:dac_blue_page#read@user:vblue
+    - dashboard_page:dac_open_page#read@user:vblue
+    - dashboard_page:dac_red_page#read@user:vopen
+    - dashboard_page:dac_blue_page#read@user:vred
+    - dashboard_page:dac_blue_page#read@user:vboth
+    # Billing on a limited team reaches no dashboard and no page.
+    - dashboard:dac_one#read@user:bella
+    - dashboard_page:dac_open_page#read@user:bella
+    - dashboard_page:dac_red_page#read@user:bella
+    # Members, viewers and API keys never change page access.
+    - dashboard:dac_one#manage_access@user:mdac
+    - dashboard:dac_one#manage_access@user:vopen
+
+# Expected-relations documentation: enumerates, for key permissions, every
+# subject that holds them and through which relation. Kept exact so any
+# schema change that widens or narrows these permissions shows up as a diff.
+validation:
+  # ADR-0060: who reads a dashboard one team selected. Exact, so a limit that stops narrowing (or a
+  # viewer path that widens) shows up as a diff.
+  dashboard:dac_two#read:
+    - "[api_key:dac_reader] is <workspace:dac#reader>"
+    - "[team:dac_blue#member] is <workspace:dac#reader_team>"
+    - "[team:dac_open#member] is <workspace:dac#reader_team>"
+    - "[team:dac_red#member] is <workspace:dac#reader_team>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mdac] is <organization:acme#member>/<team:dac_red#contributor>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:vblue] is <organization:acme#dashboard_viewer>/<team:dac_blue#contributor>"
+    - "[user:vboth] is <organization:acme#dashboard_viewer>/<team:dac_open#contributor>"
+    - "[user:vopen] is <organization:acme#dashboard_viewer>/<team:dac_open#contributor>"
+    - "[user:vpair] is <organization:acme#dashboard_viewer>/<team:dac_blue#contributor>/<team:dac_red#contributor>"
+  workspace:main#read:
+    - "[api_key:ci_reader] is <workspace:main#reader>"
+    - "[api_key:ci_writer] is <workspace:main#writer>"
+    - "[api_key:ci_manager] is <workspace:main#manager>"
+    - "[team:analysts#member] is <workspace:main#reader_team>"
+    - "[team:ops#member] is <workspace:main#manager_team>"
+    - "[team:product#member] is <workspace:main#writer_team>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mo] is <organization:acme#member>/<team:ops#contributor>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:tina] is <organization:acme#member>/<team:product#contributor>"
+    - "[user:tom] is <organization:acme#member>/<team:product#admin>"
+    - "[user:uma] is <organization:acme#member>/<team:analysts#contributor>"
+  # ENG-2409: both of these became organization page gates, so enumerate their subjects here as
+  # well. The assertions above prove the roles that must and must not hold them; this block is what
+  # turns a *widening* into a visible diff rather than a still-green suite.
+  organization:acme#read_access:
+    - "[api_key:org_reader_key] is <organization:acme#api_key_reader>"
+    - "[api_key:org_writer_key] is <organization:acme#api_key_writer>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mdac] is <organization:acme#member>"
+    - "[user:mia] is <organization:acme#member>"
+    - "[user:mo] is <organization:acme#member>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:tina] is <organization:acme#member>"
+    - "[user:tom] is <organization:acme#member>"
+    - "[user:uma] is <organization:acme#member>"
+  organization:acme#manage_api_keys:
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:olivia] is <organization:acme#owner>"
+  # ADR 0096: exact, so a widening of who manages or reads contact directories shows up as a diff.
+  organization:acme#read_contact_directories:
+    - "[api_key:dir_reader_key] is <organization:acme#api_key_contact_directory_reader>"
+    - "[api_key:dir_writer_key] is <organization:acme#api_key_contact_directory_writer>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:olivia] is <organization:acme#owner>"
+  organization:acme#manage_contact_directories:
+    - "[api_key:dir_writer_key] is <organization:acme#api_key_contact_directory_writer>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:olivia] is <organization:acme#owner>"
+  # ENG-2409: `read` backs the getOrganizationAuth tenancy gate and `manage_billing` backs the
+  # enterprise settings page, so both are page-gate permissions now and both are enumerated for the
+  # same reason as the two above — an assertion proves a role holds it, only this block makes a
+  # *widening* show up as a diff.
+  organization:acme#read:
+    - "[api_key:org_reader_key] is <organization:acme#api_key_reader>"
+    - "[api_key:org_writer_key] is <organization:acme#api_key_writer>"
+    - "[user:bella] is <organization:acme#billing>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mdac] is <organization:acme#member>"
+    - "[user:mia] is <organization:acme#member>"
+    - "[user:mo] is <organization:acme#member>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:tina] is <organization:acme#member>"
+    - "[user:tom] is <organization:acme#member>"
+    - "[user:uma] is <organization:acme#member>"
+  # ADR-0025: who reads workspace:main's dashboards. Exact, so a viewer path that widens (or a
+  # billing or teamless arm that appears) shows up as a diff.
+  workspace:main#dashboard_read:
+    - "[api_key:ci_reader] is <workspace:main#reader>"
+    - "[api_key:ci_writer] is <workspace:main#writer>"
+    - "[api_key:ci_manager] is <workspace:main#manager>"
+    - "[team:analysts#member] is <workspace:main#reader_team>"
+    - "[team:ops#member] is <workspace:main#manager_team>"
+    - "[team:product#member] is <workspace:main#writer_team>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mo] is <organization:acme#member>/<team:ops#contributor>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:tina] is <organization:acme#member>/<team:product#contributor>"
+    - "[user:tom] is <organization:acme#member>/<team:product#admin>"
+    - "[user:uma] is <organization:acme#member>/<team:analysts#contributor>"
+    - "[user:vera] is <organization:acme#dashboard_viewer>/<team:analysts#contributor>"
+    - "[user:vance] is <organization:acme#dashboard_viewer>/<team:ops#admin>"
+    - "[user:vic] is <organization:acme#dashboard_viewer>/<team:ops#contributor>"
+  organization:acme#manage_billing:
+    - "[user:bella] is <organization:acme#billing>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:olivia] is <organization:acme#owner>"
+  response:r1#export_v2:
+    - "[api_key:ci_reader] is <workspace:main#reader>"
+    - "[api_key:ci_writer] is <workspace:main#writer>"
+    - "[api_key:ci_manager] is <workspace:main#manager>"
+    - "[team:analysts#member] is <workspace:main#reader_team>"
+    - "[team:ops#member] is <workspace:main#manager_team>"
+    - "[team:product#member] is <workspace:main#writer_team>"
+    - "[user:mark] is <organization:acme#manager>"
+    - "[user:mo] is <organization:acme#member>/<team:ops#contributor>"
+    - "[user:olivia] is <organization:acme#owner>"
+    - "[user:tina] is <organization:acme#member>/<team:product#contributor>"
+    - "[user:tom] is <organization:acme#member>/<team:product#admin>"
+    - "[user:uma] is <organization:acme#member>/<team:analysts#contributor>"

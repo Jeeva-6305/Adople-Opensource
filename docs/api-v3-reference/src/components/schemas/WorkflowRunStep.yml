@@ -1,0 +1,66 @@
+type: object
+description: >-
+  One step of a run as run detail shows it: the steps that ran, in order, then the steps on If/else and Switch
+  branches the run did not take.
+required:
+  - stepId
+  - stepType
+  - status
+  - error
+  - startedAt
+  - finishedAt
+  - outcomeUnknown
+  - detail
+properties:
+  stepId:
+    type: string
+    minLength: 1
+  stepType:
+    type: string
+    minLength: 1
+    description: "`if_else`, `filter`, `switch`, `send_email`, `http_request` or `create_invite`."
+  status:
+    type: string
+    enum:
+      - pending
+      - running
+      - succeeded
+      - failed
+      - skipped
+      - not_taken
+    description: >-
+      The step's log status, or `not_taken` for a step on an If/else or Switch branch the run did not take,
+      or after a Filter that ended the run. A
+      Don't wait HTTP request stays `running` while it sends; its delivery is in `detail.delivery`.
+  error:
+    type:
+      - string
+      - "null"
+  startedAt:
+    type:
+      - string
+      - "null"
+    format: date-time
+  finishedAt:
+    type:
+      - string
+      - "null"
+    format: date-time
+  outcomeUnknown:
+    type: boolean
+    description: >-
+      `true` for a step that was in progress when the run was interrupted: its email or call may
+      or may not have gone out, and the step is never run again. Its `status` is `skipped`.
+  detail:
+    description: >-
+      What the step did, by step type (`kind`). Null for a step not taken and for a step type
+      without detail.
+    oneOf:
+      - $ref: ./WorkflowRunIfElseDetail.yml
+      - $ref: ./WorkflowRunFilterDetail.yml
+      - $ref: ./WorkflowRunSwitchDetail.yml
+      - $ref: ./WorkflowRunSendEmailDetail.yml
+      - $ref: ./WorkflowRunHttpRequestDetail.yml
+      - $ref: ./WorkflowRunCreateInviteDetail.yml
+      - type: "null"
+additionalProperties: false

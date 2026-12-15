@@ -1,0 +1,40 @@
+---
+title: Framework Usage
+description: Guidelines on how Formbricks utilizes Next.js, Tailwind CSS, and Prisma ORM for efficient development and performance.
+icon: book
+---
+
+## Introduction
+
+This document outlines the framework usage guidelines for Formbricks, which is built primarily on Next.js (with heavy use of Server-Side Rendering through the App Router), Tailwind CSS, and Prisma ORM. 
+
+## Next.js
+
+### App Router and Server Components
+
+- Use the Next.js App Router with the /app directory for building the application.
+- Leverage React Server Components, which are the default in the App Router.
+- Perform server-side data fetching directly within page.tsx files using async function components.
+
+### Data Fetching in page.tsx
+
+- Implement data fetching logic directly in your page.tsx components. This allows for server-side rendering without needing separate data fetching methods like getServerSideProps.
+- Utilize React Suspense and streaming features if using advanced asynchronous patterns.
+
+### Mutations through API Routes
+
+- Client components read and write through HTTP route handlers: `app/api/internal/<resource>` for endpoints only the dashboard calls, `app/api/v3` for endpoints external callers use. When unsure, use internal ([ADR 0059](https://github.com/formbricks/formbricks/blob/main/docs/adr/0059-internal-endpoints-live-outside-v3.md)).
+- Call them with TanStack Query through the module's `lib/api-client.ts`, which builds on `modules/api/lib/internal-api-client.ts`, and keep server data in the query cache.
+- Route handlers delegate to service layers that perform Prisma operations and other business logic, which keeps mutations decoupled from UI components.
+- Don't add Server Actions. The app has none, and `scripts/api-boundary/api-boundary.test.ts` fails if one appears.
+
+### Error Handling and Performance
+
+- Integrate error boundaries and loading states appropriately within your App Router structure.
+- Optimize performance with Next.js built-in features such as dynamic imports, the Image component, and code splitting.
+
+## Tailwind CSS
+We follow the Tailwind framework as intended. Please have a look at the [Tailwind CSS Guidelines](https://tailwindcss.com/docs/styling-with-utility-classes) for more information.
+
+## Prisma ORM
+We're working with Prisma as our ORM. Please have a look at the [Prisma ORM Documentation](https://www.prisma.io/docs/orm) for more information.

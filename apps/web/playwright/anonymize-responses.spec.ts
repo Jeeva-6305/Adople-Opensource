@@ -1,0 +1,117 @@
+import { expect } from "@playwright/test";
+import { prisma } from "@formbricks/database";
+import { test } from "./lib/fixtures";
+import { clickUntilVisible } from "./utils/click-until";
+import { OPEN_TEXT_PRESET_HEADLINE, SEEDED_ENDING_HEADLINE, seedPublishedSurvey } from "./utils/seed";
+import { openSeededSurveyInEditor } from "./utils/seeded-editor";
+
+/**
+ * The "Anonymize responses" survey toggle (ENG-1842), end to end.
+ *
+ * Suppression happens at ingest, so the only honest assertion is on what was *stored*: the spec reads
+ * the persisted response back through Prisma. The UI assertion that follows is a second, weaker check
+ * that the suppressed values do not reappear on the response card.
+ *
+ * The survey link is opened with `?token=secret` on purpose — that is the shape the feature exists to
+ * defend against, an identifier riding in the query string of the page URL.
+ *
+ * The published link survey is seeded; the toggle is switched in the editor, which is part of the subject.
+ */
+
+const ANSWER = "Anonymized answer";
+
+test.describe("Anonymize responses @slow", () => {
+  test("suppresses url query, country and device on newly captured responses", async ({ page, users }) => {
+    const user = await users.create({ skipSurveySeed: true });
+    const { workspaceId } = user;
+    if (!workspaceId) throw new Error("users.create() did not return a workspaceId");
+    // A published link survey, so the response can be submitted from a plain URL.
+    const { id: surveyId } = await seedPublishedSurvey({ workspaceId, userId: user.id });
+    await user.login();
+    await openSeededSurveyInEditor(page, { workspaceId, surveyId });
+
+    await test.step("turn the Anonymize responses toggle on", async () => {
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+      const anonymizeToggle = page.locator("#anonymizeResponses");
+
+      // The Response Options card is a collapsible whose initial open state is derived from the
+      // survey type at mount, and the seeded survey is a link survey, so the
+      // card starts expanded — clicking its header blindly would COLLAPSE it and unmount the
+      // toggle. Open it only when the toggle is not on screen, the same idempotent
+      // "click until the content is there" shape the other editor specs use.
+      await clickUntilVisible(page.getByText("Response Options", { exact: true }), anonymizeToggle);
+
+      await expect(anonymizeToggle).not.toBeChecked(); // off by default
+
+      // Capture IP is live and describes itself normally until anonymize takes it over.
+      const captureIpToggle = page.locator("#captureIp");
+      await expect(captureIpToggle).toBeEnabled();
+
+      await anonymizeToggle.click();
+      await expect(anonymizeToggle).toBeChecked();
+
+      /*
+       * Anonymize overrides Capture IP at ingest, so the switch goes inert — and says why. Asserted
+       * because greying it out silently is the failure this text exists to prevent: two adjacent
+       * toggles both deciding whether the IP is stored, one of them dead, and nothing explaining which
+       * one wins.
+       */
+      await expect(captureIpToggle).toBeDisabled();
+      await expect(page.getByText("Turned off by “Anonymize responses”", { exact: false })).toBeVisible();
+
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Changes saved.")).toBeVisible();
+    });
+
+    await test.step("the toggle is persisted on the survey", async () => {
+      const survey = await prisma.survey.findUnique({
+        where: { id: surveyId },
+        select: { isAnonymizeResponsesEnabled: true },
+      });
+
+      expect(survey?.isAnonymizeResponsesEnabled).toBe(true);
+    });
+
+    await test.step("submit a response from a link carrying a secret in the query string", async () => {
+      await page.goto(`/s/${surveyId}?token=secret`);
+
+      await expect(page.getByText(OPEN_TEXT_PRESET_HEADLINE)).toBeVisible();
+      await page.getByRole("textbox").first().fill(ANSWER);
+      await page.getByRole("button", { name: "Finish", exact: true }).click();
+
+      await expect(page.getByText(SEEDED_ENDING_HEADLINE)).toBeVisible({ timeout: 30000 });
+    });
+
+    await test.step("the stored response carries no query string, country or device", async () => {
+      await expect(async () => {
+        const response = await prisma.response.findFirst({
+          where: { surveyId },
+          select: { meta: true },
+        });
+
+        expect(response).not.toBeNull();
+
+        const meta = response?.meta as Record<string, unknown>;
+
+        // The whole point: the `?token=secret` did not survive into storage.
+        expect(String(meta.url)).not.toContain("token");
+        expect(String(meta.url)).not.toContain("?");
+
+        expect(meta).not.toHaveProperty("country");
+        expect(meta).not.toHaveProperty("userAgent");
+        expect(meta).not.toHaveProperty("ipAddress");
+      }).toPass({ timeout: 30000 });
+    });
+
+    await test.step("the response card shows no country and no device", async () => {
+      await page.goto(`/workspaces/${workspaceId}/surveys/${surveyId}/responses`);
+
+      await expect(page.getByText(ANSWER).first()).toBeVisible({ timeout: 30000 });
+
+      await expect(page.getByText(/^Country:/)).toHaveCount(0);
+      await expect(page.getByText(/^Device:/)).toHaveCount(0);
+      await expect(page.getByText(/^Browser:/)).toHaveCount(0);
+    });
+  });
+});

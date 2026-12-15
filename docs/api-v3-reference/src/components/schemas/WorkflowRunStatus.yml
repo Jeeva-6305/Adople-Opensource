@@ -1,0 +1,25 @@
+type: string
+enum:
+  - queued
+  - running
+  - completed
+  - failed
+  - canceled
+  - skipped
+description: >
+  Workflow run lifecycle state. `completed`, `failed`, and `canceled` are
+  terminal. Valid
+
+  transitions: `queued` → `running`, `running` → `queued` (retry/backoff),
+  `queued` →
+
+  `canceled`, and `running` → `completed`/`failed`/`canceled`. Retries do not
+  introduce a
+
+  separate status; retry state is exposed via `attempt`. A run waiting behind its
+
+  organization's cap stays `queued`: `queuedReason` says so and `nextAttemptAt` when it is checked next.
+
+  `skipped` is a Schedule trigger's firing that started no run (`skip` says why): it is created in
+  that status, has no steps, is never queued or billed, and is not counted as usage. It is not the
+  run steps' `skipped`, which marks a step the run's path didn't take.

@@ -1,0 +1,106 @@
+import { createId } from "@paralleldrive/cuid2";
+import { type Locator, type Page, expect } from "@playwright/test";
+import { test } from "./lib/fixtures";
+import { SEEDED_ENDING_HEADLINE, type TLegacyQuestions, seedPublishedSurvey } from "./utils/seed";
+
+/**
+ * Per-step document titles on a public link survey (ENG-2334, WCAG 2.4.2).
+ *
+ * `generateMetadata` gives the page one title for its whole lifetime — it cannot know which card the
+ * respondent is on, because that lives in the renderer's state and the server never sees it. So the
+ * title stayed identical from the first question to the last, giving a screen-reader user no
+ * orientation on navigation.
+ *
+ * This is the one behaviour in the change that is only observable end to end: the pieces either side
+ * (`getSurveyPagePosition`, `buildSurveyDocumentTitle`) are unit-tested, but the wiring between them
+ * runs across the Preact bundle → `onPageChange` → the React host's `document.title`, and axe cannot
+ * judge title descriptiveness at all. `cross-tenant-survey-access.spec.ts` is the existing
+ * `toHaveTitle` precedent. The named form landmark and its persistent instructions are an attribute
+ * contract, covered by packages/surveys/src/components/general/survey-form-landmark.test.tsx.
+ *
+ * Seeds straight through Prisma — the same boundary the `users` fixture writes through — so no login
+ * is needed, and with the welcome card DISABLED so the base title falls through to the survey name
+ * (`getBasicSurveyMetadata` prefers the welcome headline when there is one). Created as `inProgress`
+ * because `/s/<id>` 404s for drafts.
+ */
+
+const i18nValue = (value: string) => ({ default: value });
+
+const SURVEY_NAME = "Page title a11y survey";
+const HEADLINES = ["What brought you here?", "How did you hear about us?", "Anything else?"];
+/** 3 blocks + 1 ending, no welcome card. Matches getSurveyPagePosition's card count. */
+const TOTAL_PAGES = HEADLINES.length + 1;
+
+const CARD_TIMEOUT = 15_000;
+const ACTION_TIMEOUT = 8_000;
+
+const seedSurvey = async (workspaceId: string, createdBy: string): Promise<string> => {
+  const questions = HEADLINES.map((headline) => ({
+    id: createId(),
+    type: "openText",
+    headline: i18nValue(headline),
+    // Optional, so the walk is pure navigation: the title must depend on the card position, never
+    // on whether an answer was given.
+    required: false,
+    inputType: "text",
+    charLimit: { enabled: false },
+  }));
+
+  // One ending card (the preset's), no welcome card: the column default is disabled.
+  const survey = await seedPublishedSurvey({
+    workspaceId,
+    userId: createdBy,
+    name: SURVEY_NAME,
+    elements: questions as unknown as TLegacyQuestions,
+  });
+  return survey.id;
+};
+
+/**
+ * The current card's Next/Finish control, located by role and accessible name.
+ *
+ * The `tabindex="0"` half is not a styling detail but the renderer's own contract: the stacked layout
+ * keeps several cards mounted and gives every peeking card a nav button of its own, focusable only on
+ * the active one. Same locator shape as `survey-progress-a11y.spec.ts`.
+ */
+const advanceButton = (page: Page): Locator =>
+  page.getByRole("button", { name: /^(Next|Finish)$/ }).and(page.locator('[tabindex="0"]'));
+
+test.describe("Public survey page titles", () => {
+  let surveyUrl: string;
+
+  test.beforeEach(async ({ users }) => {
+    const user = await users.create({ skipSurveySeed: true });
+    if (!user.workspaceId) throw new Error("users.create() did not return a workspaceId");
+    surveyUrl = `/s/${await seedSurvey(user.workspaceId, user.id)}`;
+  });
+
+  test("the title names the survey and the current page, and follows navigation", async ({ page }) => {
+    await page.goto(surveyUrl, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(HEADLINES[0]), "first card should render").toBeVisible({
+      timeout: CARD_TIMEOUT,
+    });
+
+    // The survey name has to survive: the step is appended to the server-rendered title rather than
+    // replacing it, so a custom link-metadata title is never clobbered.
+    await expect(page).toHaveTitle(new RegExp(SURVEY_NAME));
+    await expect(page).toHaveTitle(new RegExp(`Page 1 of ${TOTAL_PAGES.toString()}`));
+
+    await advanceButton(page).click({ timeout: ACTION_TIMEOUT });
+    await expect(page.getByText(HEADLINES[1])).toBeVisible({ timeout: CARD_TIMEOUT });
+
+    // The whole point: the title moves with the respondent. Before this change it was frozen.
+    await expect(page).toHaveTitle(new RegExp(`Page 2 of ${TOTAL_PAGES.toString()}`));
+    await expect(page).toHaveTitle(new RegExp(SURVEY_NAME));
+
+    await advanceButton(page).click({ timeout: ACTION_TIMEOUT });
+    await expect(page.getByText(HEADLINES[2])).toBeVisible({ timeout: CARD_TIMEOUT });
+    await expect(page).toHaveTitle(new RegExp(`Page 3 of ${TOTAL_PAGES.toString()}`));
+
+    // The ending card is the last page, so the count must land exactly on the total rather than
+    // overshooting it.
+    await advanceButton(page).click({ timeout: ACTION_TIMEOUT });
+    await expect(page.getByText(SEEDED_ENDING_HEADLINE)).toBeVisible({ timeout: CARD_TIMEOUT });
+    await expect(page).toHaveTitle(new RegExp(`Page ${TOTAL_PAGES.toString()} of ${TOTAL_PAGES.toString()}`));
+  });
+});

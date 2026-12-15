@@ -1,0 +1,21 @@
+type: object
+required:
+  - id
+  - connector
+  - conditions
+properties:
+  id:
+    type: string
+    pattern: "^[0-9a-z]+$"
+  connector:
+    type: string
+    enum:
+      - and
+      - or
+  conditions:
+    type: array
+    items:
+      oneOf:
+        - $ref: ./SurveyCondition.yml
+        - $ref: ./SurveyConditionGroup.yml
+additionalProperties: false

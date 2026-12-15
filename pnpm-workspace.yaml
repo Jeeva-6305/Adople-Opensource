@@ -1,0 +1,429 @@
+packages:
+  - "apps/*"
+  - "docker"
+  - "packages/*"
+
+allowBuilds:
+  "@prisma/engines": true
+  "@sentry/cli": true
+  core-js: true
+  esbuild: true
+  msgpackr-extract: true
+  prisma: true
+  protobufjs: true
+  sharp: true
+  unrs-resolver: true
+  "@prisma/client": true
+
+# Single source of truth for the version of every dependency used by two or more
+# workspaces. Packages reference these as `"typescript": "catalog:"` and never as a
+# literal version, so a shared dependency cannot drift between packages: bumping one
+# means editing the entry here, which changes every consumer at once.
+#
+# `scripts/check-catalog.mjs` (run by `pnpm lint`) enforces both halves of that: it
+# fails if a workspace declares a literal version for a name listed here, and if a
+# dependency is declared by 2+ workspaces without being listed here at all.
+#
+# Deps with a single consumer deliberately stay in their own package.json — a catalog
+# entry with one referent is indirection for nothing. `saveExact: true` (below) is why
+# every entry is a bare exact version; the sole exception in the workspace is
+# packages/survey-ui's react/react-dom `peerDependencies`, which are intentionally a
+# `^19.0.0` range (a published package's peer range, not a pinned install) and are
+# therefore excluded from the catalog rather than collapsed into the exact version.
+catalog:
+  "@aws-sdk/client-s3": 3.1007.0
+  # --- build & test toolchain ---
+  typescript: 5.9.3
+  # Vite stays on 7.x. Vite 8 replaces Rollup with rolldown, and @vitejs/plugin-react
+  # has no release accepting both majors (5.1.4 caps at vite 7; 6.1.0 requires ^8.0.0
+  # exclusively plus three new peers), while vite-prerender-plugin — pulled in by
+  # @preact/preset-vite for packages/surveys — caps at 7.x. Moving the repo to Vite 8
+  # is its own migration, tracked separately; see ENG-1689's follow-ups.
+  # Note: the workspace root declares `vite` alongside `vitest`. Without it, the root's vitest
+  # (and packages/types' vitest) resolved their vite peer to the newest 8.x instead of this
+  # catalog's 7.3.5.
+  vite: 7.3.7
+  vitest: 4.1.12
+  "@vitest/coverage-v8": 4.1.12
+  vite-plugin-dts: 4.5.4
+  vite-tsconfig-paths: 6.1.1
+  "@vitejs/plugin-react": 5.1.4
+  jsdom: 29.1.1
+  postcss: 8.5.23
+  rimraf: 6.1.3
+  tsx: 4.23.15
+  dotenv: 17.3.1
+  dotenv-cli: 11.0.0
+  cross-env: 10.1.0
+  glob: 14.0.6
+  # Read by scripts/check-catalog.mjs; also a packages/workflows dev dep.
+  js-yaml: 4.3.2
+  "@playwright/test": 1.60.0
+  "@testing-library/react": 16.3.2
+  # --- lint & format ---
+  prettier: 3.8.3
+  "@trivago/prettier-plugin-sort-imports": 6.0.2
+  prettier-plugin-sort-json: 4.2.0
+  prettier-plugin-tailwindcss: 0.7.4
+  # --- types ---
+  "@types/js-yaml": 4.0.9
+  "@types/node": 26.6.6
+  "@types/react": 19.2.14
+  "@types/react-dom": 19.2.3
+  # --- storybook ---
+  storybook: 10.6.2
+  "@storybook/react": 10.6.2
+  "@storybook/react-vite": 10.6.2
+  # --- ui runtime shared by apps/web, survey-ui, surveys and email ---
+  react: 19.2.6
+  react-dom: 19.2.6
+  preact: 10.29.1
+  tailwindcss: 4.3.1
+  "@tailwindcss/postcss": 4.3.1
+  "@tailwindcss/vite": 4.3.1
+  clsx: 2.1.1
+  tailwind-merge: 3.5.0
+  class-variance-authority: 0.7.1
+  lucide-react: 0.577.0
+  date-fns: 4.1.0
+  isomorphic-dompurify: 3.9.0
+  "@formkit/auto-animate": 0.9.0
+  react-day-picker: 9.14.0
+  "@radix-ui/react-checkbox": 1.3.3
+  "@radix-ui/react-dropdown-menu": 2.1.16
+  "@radix-ui/react-popover": 1.1.15
+  "@radix-ui/react-radio-group": 1.3.8
+  "@radix-ui/react-slot": 1.2.4
+  # The nonce for the scroll lock Radix menus and dialogs inject (react-style-singleton reads it here).
+  get-nonce: 1.0.1
+  i18next: 26.7.2
+  i18next-icu: 2.4.3
+  react-i18next: 16.5.8
+  # --- server runtime ---
+  zod: 4.6.6
+  zod-openapi: 5.4.6
+  "@prisma/client": 7.10.0
+  # redis 5.x. apps/web was on 4.7.1 while @formbricks/cache was on 5.11.0, and because
+  # apps/web has no nested copy its `import type { RedisClientType } from "redis"` in
+  # lib/cache/index.ts resolved to the hoisted v4 type — then used to describe the v5
+  # client that getCacheService() actually returns. Aligning here removes that crossover.
+  redis: 5.11.0
+  pino: 10.3.1
+  bcryptjs: 3.0.3
+  uuid: 14.0.0
+  "@paralleldrive/cuid2": 2.3.1
+  ai: 6.0.177
+  undici: 7.30.1
+
+# Security overrides for transitive dependencies that still fail audit without a pin.
+# Remove each override once its upstream dependency chain adopts a patched version.
+#
+# Every entry below was re-verified on 2026-12-03 (the `dompurify` entry on
+# 2026-12-04) by resolving the workspace with the override dropped (`pnpm install
+# --lockfile-only`, once per override against the committed lockfile): the natural resolution
+# is a version the advisory covers, so each one is still load-bearing. That says the pin is
+# needed, not that it is high enough: `pnpm audit` is the check for that, and it reports
+# nothing on this lockfile as of 2026-12-04. The one exception is
+# `browserslist`, which is redundant but kept because dropping it adds six lockfile entries
+# (browserslist, caniuse-lite, electron-to-chromium, node-releases, update-browserslist-db,
+# baseline-browser-mapping) for no gain.
+# The `load-bearing:` notes record the consumer that keeps the vulnerable version in the
+# tree, so the next cleanup can check that single upstream instead of re-deriving it.
+# An entry whose package leaves the lockfile, or whose range now resolves a patched
+# version on its own, belongs out of this list: remove it with its comment.
+overrides:
+  # ENG-1324 / GHSA-5375-pq7m-f5r2, ENG-1325 / GHSA-99f4-grh7-6pcq:
+  # @grpc/grpc-js 1.14.5 also fixes unauthorized certificate acceptance and error-message disclosure
+  # (CVE-2026-101916 / CVE-2026-101915), alongside the malformed-message crash fixes in 1.14.4.
+  # load-bearing: @boxyhq/metrics resolves 1.14.3.
+  "@grpc/grpc-js": 1.14.5
+  # ENG-7423 / GHSA-7589-6fvf-x4pw (CVE-2026-121707): effect <=3.22.0 decodes Schema.TemplateLiteral with
+  # backtracking regexes, so one input blocks the event loop for seconds. Not reachable here (the only consumer
+  # validates its own config file and never uses TemplateLiteral); pinned to clear the alert.
+  # load-bearing: @prisma/config resolves 3.20.0.
+  effect: 3.22.1
+  # ENG-7942 / ENG-7943 / ENG-7944 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff): css-what
+  # <8.1.0 overflows the call stack on deeply nested selectors and re-emits raw CSS structural delimiters.
+  # Only reachable through css-select@5, which node-html-parser (all releases to 9.0.17) pins; nothing here
+  # passes a selector to it (modules use `parse` only). Cross-major coercion (6 to 8): css-what 8 is ESM-only
+  # and css-select 5 requires it from CJS, which Node >=20.19 allows; `parse` output is identical across both
+  # majors on css-what's own fixtures. Drop once node-html-parser moves to css-select 7.
+  # load-bearing: css-select@5.2.2 declares css-what ^6.1.0.
+  css-what: 8.1.0
+  # OpenTelemetry / protobuf chains.
+  # ENG-1962 / GHSA-j3f2-48v5-ccww (CVE-2026-59877): protobufjs .proto option-parsing infinite-loop DoS,
+  # patched in 8.6.6. ENG-1963 / GHSA-jfj6-75fj-8934 (CVE-2026-59876): text-format map prototype
+  # mutation, patched in 8.6.5. ENG-7946 / GHSA-vr58-973w-rrxh (CVE-2026-137194): unbounded Any.fromObject
+  # recursion, and ENG-7948 / GHSA-85hq-9rm8-3w8q (CVE-2026-137193): malformed input decoded across field and
+  # message boundaries, both patched in 8.8.0 (8.x) and 7.6.6 (7.x). ENG-7949 / GHSA-v773-3wx6-qc35
+  # (CVE-2026-137192): oversized integer literals in ProtoJSON and Text Format, 8.2.0-8.7.2 only, patched in
+  # 8.8.0. The 8.x line is pinned to the lowest release covering every advisory. The 7.x line (ENG-7945,
+  # ENG-7947) needs no pin: @grpc/proto-loader and the older otlp-transformer lines declare ranges that
+  # accept 7.6.6, so a lockfile refresh resolves it.
+  # load-bearing: @opentelemetry/otlp-transformer pins 8.0.0 / 8.0.1.
+  protobufjs@8: 8.8.0
+  # SQLite drivers removed ("-" drops the dependency everywhere): ENG-7690-ENG-7703 (Dependabot #1030-#1045, sixteen
+  # node-tar advisories) and the older tar / @tootallnate/once pins (ENG-1456, ENG-1396, ENG-1379) existed only for this
+  # chain. @boxyhq/saml-jackson depends on better-sqlite3 and typeorm resolves sqlite3 as an optional peer, both for
+  # jackson's `engine: "sql", type: "sqlite"`. Formbricks configures jackson with postgres only (modules/ee/auth/saml/
+  # lib/jackson.ts) and documents a Postgres SAML_DATABASE_URL, so neither driver is ever loaded. They were also the
+  # only route to node-gyp@8, cacache@15, tar and http-proxy-agent@4. The Docker image installs with --ignore-scripts
+  # and has no compiler, so the drivers were never built in production; CI built them from source (no Node 26 prebuilt
+  # binary), which is where tar 8 broke node-gyp@8. tar 7 cannot be patched in place (the advisories need >=8.0.2) and
+  # node-gyp 8-13 all call tar's 7-and-earlier stream API, so removing the drivers is the only way to drop tar.
+  # Revisit if SAML ever needs an SQLite store.
+  better-sqlite3: "-"
+  sqlite3: "-"
+  # SAML and XML processing chains.
+  # ENG-2846 / GHSA-6gmq-8vp8-gcm6 (CVE-2026-83610): an EntityReference created via
+  # createEntityReference(name) with a name containing `; <tag/> &` breaks out of the `&name;` form when
+  # serialized with `requireWellFormed: true`, injecting attacker-controlled XML markup; patched in 0.9.12.
+  # load-bearing for @boxyhq/saml20, which resolves 0.9.8 without it and is still vulnerable to the original chain
+  # (GHSA-2v35-w6hq-6mfw + 4 more).
+  # ENG-4045: scoped to saml20 on purpose. xml-crypto stays on the 0.8 line it declares (`^0.8`, still so in 6.4.0).
+  # It calls `parseFromString(xml)` without a mimeType, which every 0.9 release throws on, so on 0.9 jackson can
+  # neither sign an AuthnRequest nor check a response's signature: SAML sign-in fails outright. xml-encryption makes
+  # the same call but is only ever handed a node by saml20; it stays on its declared `^0.8` as well, as upstream
+  # saml20 1.22 ships it. Both resolve 0.8.15 on their own, the patched 0.8 release (`pnpm audit` reports no xmldom
+  # advisory against it), so they need no pin of their own. saml20 parses on 0.9.12 and hands its nodes to both,
+  # which works (modules/ee/auth/saml/api/sp-initiated-sign-in.test.ts). With `nodeLinker: hoisted` either version
+  # can land at the root, so any workspace that imports @xmldom/xmldom must declare it (apps/web does).
+  "@boxyhq/saml20>@xmldom/xmldom": 0.9.12
+  # 1.20.0 also fixes HTTP adapter DoS, redirect-control bypass and prototype-pollution gadgets.
+  # load-bearing: @boxyhq/saml-jackson pins 1.13.5.
+  axios: 1.20.0
+  # GHSA-rj75-hqrm-r3gf: flat selector parsing has quadratic runtime.
+  # load-bearing: @tailwindcss/typography pins 6.0.10; 7.x retains its selector parser API.
+  postcss-selector-parser: 7.1.6
+  lodash: 4.18.1 # GHSA-r5fr-rjxr-66jc + GHSA-f23m-r3pf-42rh: <=4.17.23 vulnerable, patched in 4.17.24. load-bearing: @boxyhq/saml-jackson and @microsoft/api-extractor resolve 4.17.23.
+  # ENG-3557 / GHSA-86w9-cpqp-85rv (CVE-2026-85393) and ENG-6917, ENG-6908-ENG-6918 (Dependabot #973-#983):
+  # eleven further node-forge advisories (GHSA-hqq3-7jhf-c5jx TLS record stack exhaustion, GHSA-jc66-7q78-782g,
+  # GHSA-8hrf-8g6f-7xwp, GHSA-7wch-p9px-956x, GHSA-5x38-2vff-x55p and others: ASN.1, PEM, PKCS#12, AES-GCM,
+  # certificate-chain and forge.http findings) all cover <=1.4.0 and are patched in 1.4.1, the lowest version
+  # that closes every advisory. Jackson only generates and self-signs its SP certificate with node-forge
+  # (saml/x509.js), so most of these are not reachable, but the pin keeps the tree clean.
+  # ENG-7102-ENG-7105 (Dependabot #988-#991): GHSA-6889-vf6x-f3g5 (Ed25519 verify accepts small-order public
+  # keys), GHSA-w4xr-hqv8-ch44 (TLS client crash on an unsupported ServerHello compression method),
+  # GHSA-6cv4-p8m7-4r25 (forge.http header-trim ReDoS) and GHSA-j8rw-jp99-435v (TLS client crash on a
+  # handshake record without a session) cover <=1.4.2 and are patched in 1.4.3, the lowest version that
+  # closes every node-forge advisory above (raises the pin from 1.4.1). Jackson uses neither forge.tls, forge.http
+  # nor Ed25519, so none of the four is reachable, but the pin keeps the tree clean.
+  # ENG-7704 / GHSA-w73w-hhm4-q25p (Dependabot #1028): RSA multi-prime private keys are read as two-prime keys, and
+  # signatures leak a factor of the modulus; covers <=1.4.3 and is patched in 1.4.4 (raises the pin from 1.4.3).
+  # load-bearing: @boxyhq/saml-jackson resolves 1.3.3, still vulnerable (GHSA-2328-f5f3-gj25 + GHSA-5m6q-g25r-mvwx).
+  node-forge: 1.4.4
+  # ENG-7878 / GHSA-qmhq-mh7j-xr7c (CVE-2026-126837, SRV validation) and ENG-7879 / GHSA-77w5-j825-v4qm
+  # (CVE-2026-119179, timeoutMS reply mix-up): mongodb <7.8.0 is vulnerable, patched in 7.8.0. Formbricks never
+  # creates a MongoClient (Jackson runs on `engine: "sql"`), so neither is reachable; the pin clears the image scanners.
+  # load-bearing: @boxyhq/saml-jackson 26.2.0 (the latest) depends on mongodb 7.1.0 exactly.
+  mongodb: 7.8.0
+  # Webpack / linting / schema validation chains.
+  # GHSA-7r86-cg39-jmmj + GHSA-23c5-xmqv-rm74: 10.0.0–10.2.2 vulnerable, patched in 10.2.3. load-bearing: @microsoft/api-extractor pins 10.2.1.
+  # GHSA-g3hv-75wg-m249 (ENG-6986): 7.0.0-11.0.0 also vulnerable, patched in 11.0.1, so this moves to 11.0.8 (11.0.9 is still inside the release cooldown)
+  # (same `minimatch`/`Minimatch` exports and engines as 10). load-bearing: archiver>readdir-glob@3 (runtime,
+  # apps/web, ^10.0.0) and eslint-plugin-sonarjs (dev).
+  # ENG-7824 / GHSA-3924-r96c-gp9w (Dependabot #1050): a `__proto__` key in minimatch's options poisons the shared
+  # matcher cache for every later caller of the same pattern; covers 11.0.6-11.0.9 (11.0.8 included) and is patched
+  # in 11.0.10, the lowest version that closes it and every advisory above (raises the pin from 11.0.8).
+  minimatch@10: 11.0.10
+  # GHSA-g3hv-75wg-m249 (#986) + ENG-7706 / GHSA-c859-jr93-m5j4 (Dependabot #1024): minimatch 7.x-11.0.7 is vulnerable and
+  # the 9.x line has no patch, so the 9.x copy moves to 11.0.8 as well (same exports as above; node `20 || >=22`).
+  # load-bearing: @trivago/prettier-plugin-sort-imports and @vue/language-core (both dev) resolve 9.0.9.
+  # ENG-7824 / GHSA-3924-r96c-gp9w (Dependabot #1050): raised from 11.0.8 to 11.0.10 with the 10.x entry above.
+  minimatch@9: 11.0.10
+  # ENG-7824 / GHSA-3924-r96c-gp9w (Dependabot #1050): the same cache-poisoning advisory covers 11.0.6-11.0.9;
+  # patched in 11.0.10 (same major, so no API change). Scoped to 11 so 3.x/5.x copies stay with their consumers.
+  # load-bearing: glob 14.0.6 (the glob@10/@13 overrides and the workspace catalog) asks for ^11 and resolves 11.0.9.
+  minimatch@11: 11.0.10
+  # GHSA-r28c-9q8g-f849 and GHSA-fxqj-rqcc-2cmp: postcss path traversal and parser
+  # denial-of-service findings are patched in 8.5.23.
+  # load-bearing: next pins 8.4.31 and @tailwindcss/postcss pins 8.5.15.
+  postcss: 8.5.23
+  # GHSA-gh4j-gqv2-49f6 + GHSA-jp2q-39xq-3w4g are patched in 5.7.0, but 5.7.0 and 5.7.1 reject
+  # entity names starting with "#", and @aws-sdk/xml-builder registers "#xD"/"#10" on its parser —
+  # which threw on every XML-parsed S3 response and silently disabled storage prefix cleanup
+  # (ENG-3263). 5.7.2 is the lowest version that carries both fixes, so the floor is 5.7.2, not 5.7.0.
+  # ENG-7106 / GHSA-474x-hrwr-fgx4 (CVE-2026-126066): with the non-default stopNodes option, an unterminated
+  # tag inside a stop node rescans the rest of the input from every "<" (quadratic CPU); <=5.11.2 is
+  # vulnerable and 5.12.0 is the lowest patched version (raises the floor from 5.7.2). @aws-sdk/xml-builder
+  # sets no stopNodes, so it is not reachable, but the pin keeps the tree clean.
+  # GHSA-7cfw-w2rf-f3jc (CVE-2026-141469): <=5.12.0 scans XMLValidator attributes in quadratic time; patched in
+  # 5.12.1. Neither @aws-sdk/xml-builder nor openapi-sampler (dev) calls XMLValidator, so it is not reachable.
+  # load-bearing: @aws-sdk/xml-builder pins 5.4.1 / 5.5.8, both <5.7.0 and vulnerable.
+  fast-xml-parser: 5.12.1
+  # GHSA-qm7q-q8h9-jg8q (CVE-2026-140391) and GHSA-hrxw-jjj6-2g2j (CVE-2026-144292): the SAFE_FOR_TEMPLATES option can
+  # be bypassed when sanitized output is reparsed; patched in 3.4.18 and 3.5.0. We never set SAFE_FOR_TEMPLATES, so
+  # it is not reachable in our own code. 3.5.0 is the lowest version carrying both fixes.
+  # load-bearing: isomorphic-dompurify (^3.4.0) and posthog-js resolve 3.4.17.
+  dompurify: 3.5.0
+  # GHSA-9ggv-8w38-r7pm: @boxyhq/saml-jackson still resolves typeorm 0.3.28; patched in 0.3.29.
+  # ENG-1990 / GHSA-2rp8-mm9q-fp49: typeorm <0.3.31 migration:generate template-literal code injection;
+  # patched in 0.3.31.
+  typeorm: 0.3.31
+  # uuid: load-bearing security pin that is also a MAJOR coercion on a transitive consumer
+  # (@azure/msal-node uuid v8 -> v11). The natural version is vulnerable (GHSA-w5hq-g745-h8pq), so the
+  # pin stays; runtime verified in build+tests. The 9.x and 11.x lines no longer need a pin: no uuid 9
+  # is left in the tree and 11.x resolves the patched 11.1.1 on its own.
+  uuid@8: 11.1.1
+  # ENG-1111 / GHSA-58qx-3vcg-4xpx: ws is patched in 8.20.1+. GHSA-96hv-2xvq-fx4p raises that to 8.21.0.
+  # GHSA-37g9-w4hg-h9qr (CVE-2026-140009): unbounded automatic pong responses exhaust memory; patched in
+  # 8.23.0. Not exercised at runtime: ws is reached through socket.io in react-email's
+  # `email dev` preview CLI (react-email is a runtime dependency of packages/email, so ws is installed, but only
+  # that CLI uses it), storybook and happy-dom; no production process opens a WebSocket.
+  # load-bearing: socket.io-adapter resolves 8.17.1 and engine.io resolves 8.18.3. No ws 7 is left in the tree:
+  # its only consumer was @redocly/cli 1.x (ENG-7822).
+  ws@8: 8.23.0
+  # ENG-7821 / GHSA-c8pq-854x-25q2 (CVE-2026-144306, Dependabot #1053): Engine.IO buffers a chunked polling POST
+  # without bound, so many tiny chunks exhaust memory; covers <6.6.13 and is patched in 6.6.13, the lowest fixed
+  # version (inside socket.io's `~6.6.0`). Like ws above, only react-email's `email dev` preview server runs it.
+  # load-bearing: socket.io 4.8.2 (via react-email in @formbricks/email) resolves 6.6.12.
+  engine.io: 6.6.13
+  # Dependabot security batch (transitive-only; direct deps vite/ua-parser-js bumped in package.json).
+  # ENG-1355 / GHSA-8988-4f7v-96qf (<2.8.0). Raised to 2.11.0 with ENG-7229 because sdk-node 0.222.0 pins core
+  # 2.11.0 exactly; 2.8.0 would downgrade it. load-bearing: the 0.208.0/0.211.0/0.212.0 exporter lines resolve 2.2.0–2.7.1.
+  "@opentelemetry/core": 2.11.0
+  # ENG-7671 / GHSA-ghv9-86vm-4v8m (CVE-2026-137199, Dependabot #1005): cross-spawn >=7.0.0 <7.1.0 lets a crafted
+  # argument break out of its quotes when a Windows batch file (not an npm cmd-shim) runs through cmd.exe. Patched
+  # in 7.1.0; 7.1.2 matches docker/cube-image. Stays on 7.x: 8.0.0 is a major.
+  # load-bearing: cross-env, dotenv-cli, eslint, foreground-child and @hey-api/shared resolve 7.0.6.
+  cross-spawn@7: 7.1.2
+  # ENG-1527-batch / GHSA-mh29-5h37-fv8m + GHSA-h67p-54hq-rp68: js-yaml <4.1.2 quadratic-complexity
+  # DoS via merge keys / repeated aliases (dev-only). No 4.1.2 published; 4.2.0 is the
+  # lowest patched and stays <5. Scoped to the 4.x line so any 3.x consumer is untouched.
+  # ENG-1952 / GHSA-52cp-r559-cp3m (CVE-2026-59869): js-yaml 4.0.0–4.2.x can spend quadratic CPU on a
+  # merge-key mapping chain; patched in 4.3.0. Raises the 4.x pin from 4.2.0 to 4.3.0 (still <5).
+  # ENG-2278 / ENG-2279 / GHSA-5p4m-2wfm-xmqj (CVE-2026-59870): js-yaml 4.0.0–4.3.0 can spend quadratic
+  # CPU resolving a large !!omap (linear indexOf scan per entry); patched in 4.3.1. Raises the 4.x pin
+  # from 4.3.0 to 4.3.1 (still <5).
+  # ENG-3091 / GHSA-2883-xcg3-v3hh (CVE-2026-84375): js-yaml 4.0.0-4.3.1's merge-key handling doesn't
+  # bound CPU work for a mapping with no keys of its own (an empty `<<:` merge source), so a document
+  # built from many such empty merges still costs quadratic time; patched in 4.3.2. Raises the 4.x pin
+  # from 4.3.1 to 4.3.2 (still <5).
+  # load-bearing: dev-only — @hey-api/json-schema-ref-parser (via @hey-api/openapi-ts in
+  # packages/api-v3-schemas) pins 4.2.0.
+  js-yaml@4: 4.3.2
+  # ENG-2433 / ENG-2430 / GHSA-ggr8-5vv4-36mx (CVE-2026-40345): deepmerge-ts <8.0.0 has no cycle
+  # detection in its recursive record-merge routine, so two recursive object graphs sharing a
+  # property path exhaust the call stack (DoS); patched in 8.0.0. Pinned to 8.0.1 (lowest patched
+  # release, past the `minimumReleaseAge` cooldown as of 2026-08-19). This is a cross-major coercion
+  # of a consumer that declares a 7.x dependency — verified safe: @prisma/config only merges
+  # developer-authored prisma.config.ts contents at CLI time, so none of 8.0.0's breaking changes
+  # apply: the deepmergeInto mutation fix and the renamed mergeInfo/DeepMergeIntoUtils types are
+  # out of scope, the mergeMaps collision change needs a Map, and the
+  # new maxDepth defaults to 1000. `prisma generate` / `prisma migrate` still resolve config
+  # correctly under 8.0.1.
+  # load-bearing (dev-only, Prisma CLI): apps/web > @better-auth/oauth-provider > better-auth >
+  # @better-auth/prisma-adapter > @prisma/client > prisma > @prisma/config resolves 7.1.5.
+  deepmerge-ts@7: 8.0.1
+  # ENG-2825 / GHSA-3f6p-5ww8-9rcr: mysql2 <3.22.0 registers mysql_clear_password as a standard auth
+  # plugin without requiring TLS, so a rogue server (or MITM) can force a client to send credentials in
+  # plaintext via an AuthSwitchRequest; patched in 3.22.0.
+  # GHSA-rgwj-5xj2-c3m3: mysql2 <=3.23.0 has no bound on the decompressed size of a zlib-compressed
+  # protocol packet, so a malicious/compromised server can DoS a client via a decompression bomb;
+  # patched in 3.23.1. Surfaced by `pnpm audit` (no Dependabot/Linear issue open for it yet); folded in
+  # here since it is the same package and pin. Raises the floor to 3.23.1 to close both.
+  # load-bearing: prisma resolves 3.15.3 (dev-only Prisma CLI, mysql adapter) and better-auth /
+  # @boxyhq/saml-jackson / typeorm resolve 3.20.0 (runtime, optional mysql adapters).
+  mysql2: 3.23.1
+  # === Dependabot security batch (ENG-2821/ENG-2822, ENG-2823/ENG-2824, ENG-2839..ENG-2845) ===
+  # ENG-2823 / GHSA-c83g-rgw3-j3cx (CVE-2026-73089): browserslist's query-result and AST caches grow
+  # without eviction, so a stream of distinct queries (e.g. `since <year>-<month>-<day>`) accumulates
+  # unbounded heap until the process OOMs.
+  # ENG-2824 / GHSA-73wf-gq98-2v4g (CVE-2026-73088): normalizeStats() does an unguarded `for...in` over
+  # untrusted browserslist-stats.json keys, so a key matching an Object.prototype member name (e.g.
+  # `toString`, `__proto__`) crashes the process or repoints the result object's prototype. Both patched
+  # in 4.28.7.
+  # Kept on purpose, not load-bearing: a fresh resolve already gives 4.29.x (autoprefixer in
+  # packages/surveys and the babel/storybook/webpack dev chain), but dropping the pin rewrites six
+  # lockfile entries for no gain.
+  browserslist: 4.28.7
+  # ENG-2821 / ENG-2822 / GHSA-g8qq-57p8-ggw5 (CVE-2026-84371): when SVG animation is allowed,
+  # `attributeName="href"` gives the sibling `values` attribute SMIL URI-list semantics that
+  # sanitize-html's scheme check doesn't recognize, so a list starting with a safe fragment
+  # (`#safe;javascript:...`) keeps its later `javascript:` destination; patched in 2.17.7. Bumped
+  # directly in apps/web/package.json (direct dependency), no override needed.
+  # ENG-3110 / GHSA-866g-f22w-33x8 (CVE-2026-8769): @ai-sdk/provider-utils <4.0.33's stream consumer has
+  # no backpressure limit on a slow/adversarial reader, letting an unbounded amount of response data
+  # buffer in memory (uncontrolled resource consumption); patched in 4.0.33.
+  # load-bearing: packages/ai's @ai-sdk/* providers (amazon-bedrock, anthropic, azure, gateway, google,
+  # google-vertex, openai, openai-compatible) and the `ai` package all resolve the vulnerable 4.0.27.
+  "@ai-sdk/provider-utils": 4.0.33
+  # ENG-6907 / GHSA-3g3m-2fjr-6pw4 (Dependabot #984): glob 9.0.0-14.0.1 lets an AbortSignal cancellation be
+  # bypassed, so the filesystem walk continues after the timeout; patched in 14.0.2. ENG-6986 /
+  # GHSA-g3hv-75wg-m249 (Dependabot #986): minimatch 7.0.0-11.0.0 has a DoS via globparts amplification;
+  # patched in 11.0.1. glob 14 depends on minimatch ^11, so the glob override also moves its minimatch.
+  # The 10.x line is the last of its kind (`legacy-v10` is 10.5.0), so there is no patched 10.x to pin to;
+  # this is a cross-major override. Both consumers call only `glob.sync`/`glob`/`globSync`, which 14 still exports:
+  # typeorm's DirectoryExportedClassesLoader (`glob.sync`, entity globs from config, never request input) and rimraf 5
+  # (`glob(path, options.glob)`). Scoped to 10 so the other majors are left to their own consumers.
+  # load-bearing: @boxyhq/saml-jackson>typeorm (^10.5.0) and googleapis/@googleapis/admin>googleapis-common>
+  # google-auth-library>gaxios>rimraf@5 (^10.3.7), both runtime in apps/web.
+  "glob@10": 14.0.6
+  # glob 13.0.x is vulnerable to the same advisory (13.0.7 is the last 13.x, still covered). Same API use as
+  # above (named `glob`/`globSync`). load-bearing: @sentry/nextjs>@sentry/bundler-plugins and react-email
+  # (runtime, apps/web and @formbricks/email) ask for ^13. The workspace's own `glob` catalog entry is on 14.0.6.
+  "glob@13": 14.0.6
+  # === Closed by ENG-2343 (kept as a record, like the section above) ===
+  # GHSA-p2fr-6hmx-4528 (@better-auth/oauth-provider RFC 8707 resource-indicator confusion) was carried
+  # here as an accepted risk for as long as the only patched line was a pre-release. It is fixed as of
+  # better-auth 1.7.0 stable (the workspace is on 1.7.29 now), so `pnpm audit` no longer reports it and
+  # the ~50 lines of justification that used to sit here are gone with it. What replaced them is real
+  # enforcement: the AS binds each token to the resources the authorization actually approved.
+  #
+  # One thing that did NOT go away: the resource server in apps/web/modules/mcp/auth.ts still asserts
+  # the verified `aud` against its own allow-list (ENG-2339). That is not leftover scaffolding from this
+  # acceptance — `hasAcceptedMcpAudience` answers "is this token for ME", which is a different
+  # question from "does each `aud` resolve to a registered resource"; only the first is the one a
+  # resource server must answer. (An earlier note here claimed 1.7 drops `verifyOptions.audience`
+  # from its own jwtVerify. That could not be substantiated and is retracted — see mcp/auth.ts.)
+
+autoInstallPeers: true
+linkWorkspacePackages: true
+shamefullyHoist: true
+sharedWorkspaceLockfile: true
+access: public
+enablePrePostScripts: true
+# Flat, npm-style node_modules. Deliberate for now: several packages still rely on hoisted
+# (undeclared) dependencies — react/react-dom are hoisted from the workspace root (ENG-1693), and
+# apps/storybook aliases @formbricks/survey-ui's source without declaring it. The build-helper
+# imports that used to be undeclared (ENG-1681, ENG-2925) are declared now, and
+# apps/web/lib/turbo-vite-plugins-edge.test.ts guards that edge. Moving to the strict
+# `isolated` linker is the long-term goal (ENG-1674); fix the undeclared deps first.
+# `shamefullyHoist` above is left untouched here — it becomes meaningful only under the isolated
+# linker, so it is handled together with that migration rather than in this cleanup.
+nodeLinker: hoisted
+saveExact: true
+# Supply-chain release cooldown: refuse to install package versions published less than
+# 2 days (2880 minutes) ago, so compromised releases are usually detected/yanked before we
+# can pull them. pnpm 11 already defaults to 1 day; we raise it to 2 days and pin it
+# explicitly. Note: with trustLockfile disabled (below), `pnpm install` re-verifies entries
+# already in the lockfile against this policy too — a lockfile bump younger than 2 days
+# (e.g. written by a bot) fails install until it ages or is excluded below. Intended.
+minimumReleaseAge: 2880
+# Keep the install-time re-verification of lockfile entries active (this is pnpm's default;
+# pinned explicitly so a future default flip can't silently weaken the cooldown).
+trustLockfile: false
+minimumReleaseAgeExclude:
+  # First-party SDK (published by Formbricks' own CI) — exempt all versions from the release-age gate so
+  # a fresh hub bump isn't blocked. Version-pinned scoped entries (e.g. '@formbricks/hub@0.9.0') are not
+  # reliably matched by the exclude, so match by name.
+  - "@formbricks/hub"
+
+# ENG-2772 / better-auth#10887 (oauth-provider eager resource seeding taking every auth endpoint down on a
+# transient database failure) was patched here until 1.7.16, which makes the startup seed best-effort and
+# retries it lazily upstream, so that patch is gone.
+patchedDependencies:
+  # ENG-2559: a failed secondary-storage session read bypasses Better Auth's configured database
+  # fallback. Remove this version-pinned patch once upstream handles Redis read failures here.
+  "better-auth@1.7.29": patches/better-auth@1.7.29.patch
+  # ENG-3972 / ENG-3248: for every non-GET request the proxy matches, and for every external rewrite (the
+  # PostHog /ingest proxy), Next clones the body. The clone reads the whole upload off the socket, keeps up
+  # to proxyClientMaxBodySize in memory and holds the request until the client's last byte, so any
+  # anonymous caller can pin 16 MB per connection on any path. proxy.ts never reads the body, so the patch
+  # stops handing it one and the route reads the unread stream itself; a rewrite now streams the request to
+  # its target. Re-check on every Next upgrade; drop it if Next makes the clone lazy or opt-out.
+  "next@16.4.5": patches/next@16.4.5.patch
+  # ENG-2780 / node-postgres#3543: pg-pool can retain a connection that finishes establishing after
+  # connectionTimeoutMillis, leaking capacity and poisoning the pool. Remove this version-pinned patch
+  # once node-postgres#3711 is released in pg-pool and the dependency is upgraded to that version.
+  "pg-pool@3.13.0": patches/pg-pool@3.13.0.patch

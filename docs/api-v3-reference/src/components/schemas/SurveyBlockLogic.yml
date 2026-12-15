@@ -1,0 +1,17 @@
+type: object
+description: Conditional logic rule evaluated at block level.
+required:
+  - id
+  - conditions
+  - actions
+properties:
+  id:
+    type: string
+    pattern: "^[0-9a-z]+$"
+  conditions:
+    $ref: ./SurveyConditionGroup.yml
+  actions:
+    type: array
+    items:
+      $ref: ./SurveyLogicAction.yml
+additionalProperties: false

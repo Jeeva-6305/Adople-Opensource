@@ -1,0 +1,56 @@
+type: object
+description: >-
+  The Custom CSS of the workspace's Workspace default kit (ENG-3641, ADR-0067): editable source for
+  authorized readers, never compiled output. It applies to every survey that uses that kit, in this
+  workspace or another one, beneath each survey's own CSS. A survey of this workspace that uses another
+  kit gets that kit's CSS instead.
+required:
+  - workspaceId
+  - customCss
+  - previous
+  - status
+  - canEdit
+  - planAllowed
+properties:
+  workspaceId:
+    type: string
+  customCss:
+    anyOf:
+      - $ref: ./CustomCssInput.yml
+      - type: "null"
+    description: Current source; `null` when the kit has no custom CSS.
+  previous:
+    anyOf:
+      - $ref: ./CustomCssInput.yml
+      - type: "null"
+    description: >-
+      The one recoverable previous revision. Restore it by sending this source back with PATCH; it is
+      processed and authorized like any other save.
+  status:
+    type: string
+    enum:
+      - ok
+      - stale
+      - withheld
+    description: >-
+      `stale`: compiled by an older processor and delivered by recompiling its source. `withheld`: the
+      source no longer passes the current processor, so respondents receive none of it until it is
+      fixed and saved again.
+  errors:
+    type: array
+    maxItems: 50
+    items:
+      $ref: ./CustomCssError.yml
+    description: Present only when `status` is `withheld`.
+  canEdit:
+    type: boolean
+    description: >-
+      Whether this caller may PATCH it: organization owners and managers for signed-in users, Access
+      Control write on the workspace's organization for API keys. A key's `manage` grant on the
+      workspace is not enough. Whether the plan allows the write is `planAllowed`.
+  planAllowed:
+    type: boolean
+    description: >-
+      Whether the organization's plan allows additions and edits (Scale on Formbricks Cloud; every
+      self-hosted plan). Removing CSS is always allowed.
+additionalProperties: false
