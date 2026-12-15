@@ -7,8 +7,12 @@ Runs on the default model (bu-4.0) in a Browser Use Cloud browser. For a local b
     Agent(task, llm=ChatOpenAI('gpt-6-luna'), browser=Browser('chromium'))   # or Browser('chrome'): your open Chrome
 """
 
-from browser_use import Agent
+from browser_use import Agent, Browser, ChatOpenAI
 
-agent = Agent('Find the number of stars of the following repos: browser-use, playwright, stagehand, react, nextjs')
+agent = Agent(
+	'Find the number of stars of the following repos: browser-use, playwright, stagehand, react, nextjs',
+	llm=ChatOpenAI('gpt-6-luna'),
+	browser=Browser('chromium'),
+)
 result = agent.run_sync()
 print(result.final_result())
