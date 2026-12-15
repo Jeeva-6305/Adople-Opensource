@@ -25,6 +25,28 @@ export const removeAuth = (res: Response) => {
   res.header('logout', 'true');
 };
 
+const isLocalhost = (hostname: string) =>
+  ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname.toLowerCase());
+
+const isLocalhostRequest = (req: Request) => {
+  if (!isLocalhost(req.hostname)) {
+    return false;
+  }
+
+  // Browsers send Origin or Referer for cross-origin requests. Reject demo
+  // requests arriving from a public page even if a local reverse proxy
+  // forwards them to this backend with a localhost Host header.
+  return [req.get('origin'), req.get('referer')]
+    .filter((value): value is string => !!value)
+    .every((value) => {
+      try {
+        return isLocalhost(new URL(value).hostname);
+      } catch {
+        return false;
+      }
+    });
+};
+
 // the selected org or impersonated user is gone: refuse the request instead
 // of running it elsewhere, and let the app reload without the stale cookie
 const refuseStaleSelection = (res: Response, cookie: string) => {
@@ -51,6 +73,15 @@ export class AuthMiddleware implements NestMiddleware {
     private _userService: UsersService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
+    if (
+      process.env.DEMO_MODE === 'true' &&
+      process.env.NODE_ENV !== 'production' &&
+      isLocalhostRequest(req)
+    ) {
+      await this.useDemoUser(req, next);
+      return;
+    }
+
     // The browser's own (httpOnly) session first: a page can set the header,
     // so it never replaces the visitor's account. Clients without cookies
     // (the mobile app) send the header
@@ -76,7 +107,9 @@ export class AuthMiddleware implements NestMiddleware {
         throw new HttpForbiddenException();
       }
 
-      let user = (await this._userService.getUserById(payload.id)) as User | null;
+      let user = (await this._userService.getUserById(
+        payload.id
+      )) as User | null;
 
       if (!user) {
         throw new HttpForbiddenException();
@@ -172,6 +205,49 @@ export class AuthMiddleware implements NestMiddleware {
     } catch (err) {
       throw new HttpForbiddenException();
     }
+    next();
+  }
+
+  private async useDemoUser(req: Request, next: NextFunction) {
+    const email = process.env.DEMO_USER_EMAIL?.trim();
+    if (!email) {
+      throw new HttpForbiddenException();
+    }
+
+    const demoUser = (await this._userService.getUserByEmail(
+      email
+    )) as User | null;
+    if (!demoUser?.activated) {
+      throw new HttpForbiddenException();
+    }
+
+    delete demoUser.password;
+    const organizations = (
+      await this._organizationService.getOrgsByUserId(demoUser.id)
+    ).filter((org) => !org.users[0].disabled);
+    const organization =
+      organizations.find((org) => org.subscription) || organizations[0];
+
+    if (!organization) {
+      throw new HttpForbiddenException();
+    }
+
+    if (!organization.apiKey) {
+      await this._organizationService.updateApiKey(organization.id);
+    }
+
+    // @ts-expect-error request user is populated by AuthMiddleware
+    req.user = demoUser;
+    // @ts-expect-error request organization is populated by AuthMiddleware
+    req.org = organization;
+
+    setSentryUserContext({
+      userId: demoUser.id,
+      email: demoUser.email,
+      orgId: organization.id,
+      paymentId: organization.paymentId,
+    });
+
     next();
   }
 }

@@ -13,9 +13,17 @@ acceptLanguage.languages(languages);
 // This function can be marked `async` if using `await` inside
 export async function proxy(request: NextRequest) {
   const nextUrl = request.nextUrl;
+  // Demo mode is for local presentations only. Never bypass page auth in prod.
+  const demoMode =
+    process.env.DEMO_MODE === 'true' &&
+    process.env.NODE_ENV !== 'production' &&
+    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(nextUrl.hostname);
   // the mobile app's ?loggedAuth= only signs in its /provider/ pages, which
   // are let through below
-  const authCookie = request.cookies.get('auth') || request.headers.get('auth');
+  const authCookie =
+    request.cookies.get('auth') ||
+    request.headers.get('auth') ||
+    (demoMode ? 'demo' : undefined);
   const lng = request.cookies.has(cookieName)
     ? acceptLanguage.get(request.cookies.get(cookieName).value)
     : acceptLanguage.get(
