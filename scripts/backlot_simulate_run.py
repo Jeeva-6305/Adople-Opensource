@@ -59,6 +59,81 @@ def artifacts_for(project_id: str) -> dict:
     return {"script": script, "scene_plan": scene_plan}
 
 
+def research_brief_for_demo() -> dict:
+    """Return a schema-valid research artifact without importing test code."""
+    return {
+        "version": "1.0",
+        "topic": "The Last Lighthouse",
+        "research_date": "2026-12-14",
+        "landscape": {
+            "existing_content": [
+                {"title": "Lighthouse History", "source": "video", "angle": "historical overview", "what_it_covers": "How lighthouses developed."},
+                {"title": "Life at Sea", "source": "article", "angle": "coastal life", "what_it_covers": "The dangers faced by sailors."},
+                {"title": "Storm Warning", "source": "video", "angle": "weather", "what_it_covers": "How storms affect the coast."},
+            ],
+            "saturated_angles": ["lighthouse facts"],
+            "underserved_gaps": ["the emotional cost of keeping a remote light"],
+        },
+        "data_points": [
+            {"claim": "Lighthouses use rotating optics to create distinct light patterns.", "source_url": "https://example.com/lighthouse-optics", "credibility": "secondary_source"},
+            {"claim": "Coastal storms can rapidly reduce visibility for ships.", "source_url": "https://example.com/coastal-storms", "credibility": "secondary_source"},
+            {"claim": "Modern navigation combines visual aids with electronic systems.", "source_url": "https://example.com/navigation", "credibility": "secondary_source"},
+        ],
+        "audience_insights": {
+            "common_questions": ["Who keeps a lighthouse?", "How does its light work?", "What happens during a storm?"],
+            "misconceptions": [{"myth": "Every lighthouse is fully automated.", "reality": "Automation varies by location and facility."}],
+            "knowledge_level": "General audience",
+        },
+        "angles_discovered": [
+            {"name": "The Last Watch", "hook": "What does it take to keep one light alive?", "type": "narrative", "why_now": "A human story makes the coastal setting immediate.", "grounded_in": ["audience_insights"]},
+            {"name": "A Signal in the Storm", "hook": "When the coast disappears, one light remains.", "type": "evergreen", "why_now": "Storm visibility gives the story a clear source of tension.", "grounded_in": ["data_point_2"]},
+            {"name": "The Beam Goes Dark", "hook": "The most important night is the night the light fails.", "type": "contrarian", "why_now": "A failure turns a familiar landmark into a suspenseful story.", "grounded_in": ["data_point_1"]},
+        ],
+        "sources": [
+            {"url": "https://example.com/lighthouse-optics", "title": "Lighthouse optics (demo)", "used_for": "data_points"},
+            {"url": "https://example.com/coastal-storms", "title": "Coastal storms (demo)", "used_for": "data_points"},
+            {"url": "https://example.com/navigation", "title": "Navigation systems (demo)", "used_for": "data_points"},
+            {"url": "https://example.com/keepers", "title": "Lighthouse keepers (demo)", "used_for": "audience_insights"},
+            {"url": "https://example.com/coast", "title": "Coastal safety (demo)", "used_for": "landscape"},
+        ],
+    }
+
+
+def proposal_packet_for_demo() -> dict:
+    """Return a schema-valid pending proposal; runtime is chosen on approval."""
+    concepts = [
+        ("c1", "The Last Watch", "One keeper, one storm, one light that must not fail.", "journey", "A character-led cinematic story at a remote lighthouse."),
+        ("c2", "When the Beam Goes Dark", "The coast is counting on a light no one can see.", "problem_solution", "A suspenseful night told through the lighthouse beam and the approaching storm."),
+        ("c3", "Signals Through the Storm", "For centuries, one beam has meant safe passage.", "timeline", "A lyrical look at the enduring purpose of coastal signals."),
+    ]
+    return {
+        "version": "1.0",
+        "concept_options": [
+            {
+                "id": concept_id,
+                "title": title,
+                "hook": hook,
+                "narrative_structure": structure,
+                "visual_approach": visual,
+                "target_duration_seconds": 60,
+                "why_this_works": "The lighthouse setting supports a clear, visual story.",
+            }
+            for concept_id, title, hook, structure, visual in concepts
+        ],
+        "selected_concept": {"concept_id": "c1", "rationale": "Selected for the demo's character-led cinematic arc."},
+        "production_plan": {
+            "pipeline": "cinematic",
+            "playbook": "clean-professional",
+            "stages": [
+                {"stage": "script", "tools": [], "approach": "Write a short lighthouse story."},
+                {"stage": "assets", "tools": [], "approach": "Create simulated storyboard images."},
+            ],
+        },
+        "cost_estimate": {"total_estimated_usd": 0, "line_items": [], "budget_verdict": "no_budget_set"},
+        "approval": {"status": "pending"},
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--project", default="backlot-demo-run")
@@ -87,23 +162,18 @@ def main() -> int:
         print(f"[sim] checkpoint {stage} -> {status}")
         time.sleep(wait)
 
-    # Research and proposal use schema-valid fixtures from the contract tests.
-    from tests.contracts.test_phase0_contracts import sample_artifact
-
     cp("research", "in_progress", {})
-    brief = sample_artifact("research_brief")
-    brief["topic"] = "The Last Lighthouse"
+    brief = research_brief_for_demo()
     cp("research", "completed", {"research_brief": brief})
 
     # Proposal must be approved before the script can advance.
-    proposal = sample_artifact("proposal_packet")
-    proposal["production_plan"]["pipeline"] = "cinematic"
-    proposal["approval"]["status"] = "pending"
+    proposal = proposal_packet_for_demo()
     cp("proposal", "in_progress", {})
     save_artifact("proposal_packet", proposal)
     cp("proposal", "awaiting_human", {"proposal_packet": proposal})
     time.sleep(wait)
     proposal["approval"]["status"] = "approved"
+    proposal["production_plan"]["render_runtime"] = "remotion"
     save_artifact("proposal_packet", proposal)
     cp("proposal", "completed", {"proposal_packet": proposal}, human_approved=True)
 
