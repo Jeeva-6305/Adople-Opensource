@@ -1,0 +1,30 @@
+.QuestionListItemRoot {
+  .QuestionListItem {
+    flex: 1;
+  }
+
+  &:hover {
+    .QuestionListItemIcon {
+      color: var(--mb-color-text-primary-inverse);
+    }
+  }
+
+  .QuestionListItemIcon {
+    color: var(--mb-color-core-brand);
+  }
+
+  .QuestionListItemIcon:last-child {
+    justify-self: start;
+  }
+
+  .VisualizerButton {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &:hover .VisualizerButton,
+  .VisualizerButton:focus-visible {
+    opacity: 1;
+    pointer-events: all;
+  }
+}

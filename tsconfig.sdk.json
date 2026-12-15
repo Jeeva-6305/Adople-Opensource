@@ -1,0 +1,45 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // should make tsc run faster, we may need to delete the buildinfo file if we run into issues
+    "incremental": true,
+    // so that it doesn't accidentally end up in the distributed package
+    "tsBuildInfoFile": "./resources/embedding-sdk/.tsbuildinfo",
+    "declaration": true,
+    "declarationMap": false,
+    "noEmitOnError": false,
+    "emitDeclarationOnly": true,
+    "outDir": "./resources/embedding-sdk/dist",
+    "paths": {
+      "*": ["./frontend/src/*", "./enterprise/frontend/src/*"],
+      "build-configs/*": ["./frontend/build/*"],
+      "cljs/*": ["./target/cljs_release/*"],
+      "__support__/*": ["./frontend/test/__support__/*"]
+    },
+    "stripInternal": true
+  },
+  // Include ambient .d.ts declarations (such as Window globals) and start module
+  // traversal only from the 5 published SDK entry points.
+  "include": ["frontend/src/**/*.d.ts", "enterprise/frontend/src/**/*.d.ts"],
+  "files": [
+    "enterprise/frontend/src/embedding-sdk-package/index.ts",
+    "enterprise/frontend/src/embedding-sdk-package/data-app.ts",
+    "enterprise/frontend/src/embedding-sdk-package/testing.ts",
+    "enterprise/frontend/src/embedding-sdk-package/data-app-dev.ts",
+    "enterprise/frontend/src/embedding-sdk-package/data-app-dev.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "enterprise/frontend/src/embedding-sdk-package/data-app-dev-entry.tsx",
+    "enterprise/frontend/src/embedding-sdk-package/data-apps/dev/vite-env.d.ts",
+    "**/*.spec.*",
+    "**/mocks/*",
+    "**/tests/*",
+    "**/test/*",
+    "!frontend/test/__support__/metadata",
+    "**/test-utils.*",
+    "**/test-helpers.*",
+    "**/testMocks.*",
+    "**/*.stories.*"
+  ]
+}
