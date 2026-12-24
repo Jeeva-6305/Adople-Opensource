@@ -17,3 +17,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # Copy the application code
 COPY ./bot.py bot.py
+
+EXPOSE 7860
+
+CMD ["uv", "run", "bot.py", "--host", "0.0.0.0", "--port", "7860"]
